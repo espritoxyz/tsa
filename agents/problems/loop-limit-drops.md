@@ -40,7 +40,7 @@ Read this when the log has `Drop state <id> | iteration limit exceeded ...` line
 1. Enable the debug log and find the `Drop state` lines. Note the state id and the location.
 2. Use `StateHistoryGraph.getPathPretty(stateId)` (debugger), or follow its `NewState` edges in the dump,
    to list the instructions between two `TsaArtificialLoopEntranceInst` executions
-   (see `agents/debugging-tools.md`).
+   (see [../debugging-tools.md](../debugging-tools.md)).
 3. In that iteration, find the instructions that registered fork points. The suspects are
    `doWithConditions` calls (dict operations, TL-B handlers in `TvmDataCellTypesHandlers.kt`,
    `StackFrameOfUnknown`, `tsa_fork_without_solver`, action handling) and `fork` /
@@ -55,7 +55,7 @@ Read this when the log has `Drop state <id> | iteration limit exceeded ...` line
 |---|---|
 | `doWithConditions` registers a fork point for conditions that are later UNSAT | `TvmStepScopeManager.doWithConditions` |
 | A new or changed TL-B / load path calls `doWithConditions` with several candidate variants inside a loop | `TvmDataCellTypesHandlers.kt`, `StackFrameOfUnknown`, `TvmDictOperationInterpreter` |
-| UNKNOWN on a branch condition (counted on purpose) | `forkWithCheckerStatusKnowledge`; fix the UNKNOWN, see `agents/problems/solver-unknown.md` |
+| UNKNOWN on a branch condition (counted on purpose) | `forkWithCheckerStatusKnowledge`; fix the UNKNOWN, see [solver-unknown.md](solver-unknown.md) |
 | The loop really forks every iteration (symbolic dict size, symbolic counter) | expected; raise `--iteration-limit` or redesign the checker |
 
 **Rule:** when drops appear after changing TL-B or loads, look at the `forkPoints +=` sites and at
@@ -69,7 +69,7 @@ the new `doWithConditions` calls. Do not look at the loop.
   - Keep the UNKNOWN behaviour of `forkWithCheckerStatusKnowledge`.
 - Do not pass branches that are known to be impossible. Filter conditions that are syntactically
   `false` before calling `doWithConditions` (the count already ignores `isFalse`), and simplify
-  conditions so they fold to `false` (see `agents/problems/simplifications.md`).
+  conditions so they fold to `false` (see [simplifications.md](simplifications.md)).
 - Do not work around this by raising the default limit or by turning the limit off in tests.
 
 ## Verification

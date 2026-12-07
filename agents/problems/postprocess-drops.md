@@ -32,7 +32,7 @@ message; the solver line right before the death tells the status.
 Timing heuristic: with `LoggingSolver` (enabled in debug) every check prints
 `Forked with status: SAT|UNSAT|UNKNOWN`. If the gap between `Changing state ...` (or the last
 fixation step) and the next status line is about the solver timeout (`--solver-timeout`,
-default 1 s), the state died on UNKNOWN — a solver problem, see `solver-unknown.md`. A fast
+default 1 s), the state died on UNKNOWN — a solver problem, see [solver-unknown.md](solver-unknown.md). A fast
 `UNSAT` means a real contradiction: usually a fixed value that is inconsistent with the rest of
 the constraints.
 
@@ -70,7 +70,7 @@ and every postprocess step treats null as death. UNKNOWN is never kept as "maybe
 - **UNKNOWN in postprocess**: make the query solvable (int-blasting, simplifications, no raw
   TL-B reads) instead of raising the timeout. Check what new constraints the hash rewrite added:
   a raw TL-B read inside `makeCellToSliceTlbNoFork`/`slicesDataBitsAreEqual` makes the equality
-  heavy (see `tlb-raw-fallback.md`).
+  heavy (see [tlb-raw-fallback.md](tlb-raw-fallback.md)).
 - **UNSAT after fixation**: find which symbols are fixed independently but are related (two hashes
   of equal cells, a hash and a forward fee over the same body). Express the relation before
   fixation — rewrite it into constraints on cells in `HashEqualityTransformer` or fix dependent

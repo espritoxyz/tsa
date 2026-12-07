@@ -1,7 +1,7 @@
 # Diagnosing a bad analysis run
 
-Start here when `agents/evaluating-quality.md` found a red flag. Find the symptom, check the likely cause,
-then open the linked file. How to read logs and state graphs is in `agents/debugging-tools.md`.
+Start here when [evaluating-quality.md](evaluating-quality.md) found a red flag. Find the symptom, check the likely cause,
+then open the linked file. How to read logs and state graphs is in [debugging-tools.md](debugging-tools.md).
 
 ## General rule
 
@@ -28,7 +28,7 @@ A limit is the right fix only when the analysis is correct and simply needs more
   A FunC or Fift snippet in `tsa-test/src/test/resources` with a test next to the similar ones in
   `tsa-test/src/test/kotlin/org/ton/examples` is the best reproducer.
 - Make the test fail on the symptom (an exit code is missing, `tlbMemoryMisses > 0`, a message-ID set is absent),
-  fix the cause, keep the test. See `agents/development.md`.
+  fix the cause, keep the test. See [development.md](development.md).
 - Compare with the same run with one option changed (`--no-int-blasting`, `--analyze-low-priority-states`,
   `--no-iteration-limit`) to confirm which mechanism is involved; do not keep that option as the fix.
 
@@ -36,20 +36,18 @@ A limit is the right fix only when the analysis is correct and simply needs more
 
 | Symptom | Likely cause | Read |
 |---|---|---|
-| `Forked with status: UNKNOWN`, branches lost | Heavy query: raw TL-B data, not int-blasted, nonlinear arithmetic | `problems/solver-unknown.md` |
-| UNKNOWNs on `MUL*`/`DIV*`/shifts; no `retrying with random_seed` lines | Expression rejected by the int-blasting filter (symbolic shift, raw bit-vector op) | `problems/int-blasting.md` |
-| Queries contain large `ite` trees, repeated `zero_extend`/`extract`, shifts by `ite` | Missing simplification in `TvmContext` | `problems/simplifications.md` |
-| `Fallback to raw <kind>`, `tlbMemoryMisses > 0` | TL-B label lost or not assigned for this slice | `problems/tlb-raw-fallback.md` |
-| RSS grows far above `-Xmx`, OOM kill, one solver check never returns | Native solver memory on a heavy query; solver hang in assert or check | `problems/native-memory-oom.md` |
-| `Stop reasons` present, expected branches alive at the stop, timeout reached | Exploration order, seed strategy, time extension | `problems/path-selection-and-stopping.md` |
-| `Drop state <id> \| iteration limit exceeded` | Fork points registered where nothing really forked, or a loop over input data | `problems/loop-limit-drops.md` |
-| `Dead` on `inst postprocess`, `Cannot assert ... constraints`, hash transformer messages | Postprocessing constraints (hashes, fixation, addresses) unsatisfiable or UNKNOWN | `problems/postprocess-drops.md` |
-| An expected exit code or message-ID set is absent, `msgIds` split or empty | Message identity, action-phase parsing, checker pruning, dropped low-priority states | `problems/missing-messages.md` |
+| `Forked with status: UNKNOWN`, branches lost | Heavy query: raw TL-B data, not int-blasted, nonlinear arithmetic | [problems/solver-unknown.md](problems/solver-unknown.md) |
+| UNKNOWNs on `MUL*`/`DIV*`/shifts; no `retrying with random_seed` lines | Expression rejected by the int-blasting filter (symbolic shift, raw bit-vector op) | [problems/int-blasting.md](problems/int-blasting.md) |
+| Queries contain large `ite` trees, repeated `zero_extend`/`extract`, shifts by `ite` | Missing simplification in `TvmContext` | [problems/simplifications.md](problems/simplifications.md) |
+| `Fallback to raw <kind>`, `tlbMemoryMisses > 0` | TL-B label lost or not assigned for this slice | [problems/tlb-raw-fallback.md](problems/tlb-raw-fallback.md) |
+| RSS grows far above `-Xmx`, OOM kill, one solver check never returns | Native solver memory on a heavy query; solver hang in assert or check | [problems/native-memory-oom.md](problems/native-memory-oom.md) |
+| `Stop reasons` present, expected branches alive at the stop, timeout reached | Exploration order, seed strategy, time extension | [problems/path-selection-and-stopping.md](problems/path-selection-and-stopping.md) |
+| `Drop state <id> \| iteration limit exceeded` | Fork points registered where nothing really forked, or a loop over input data | [problems/loop-limit-drops.md](problems/loop-limit-drops.md) |
+| `Dead` on `inst postprocess`, `Cannot assert ... constraints`, hash transformer messages | Postprocessing constraints (hashes, fixation, addresses) unsatisfiable or UNKNOWN | [problems/postprocess-drops.md](problems/postprocess-drops.md) |
+| An expected exit code or message-ID set is absent, `msgIds` split or empty | Message identity, action-phase parsing, checker pruning, dropped low-priority states | [problems/missing-messages.md](problems/missing-messages.md) |
 | `Exception is thrown during the interpretation of ...` | TSA bug in an instruction handler; the state is dropped in quiet mode | Fix the handler; reproduce with a test |
 | `Maximum recursion depth of method ... is reached` | Recursion deeper than `--max-recursion-depth` | Check the source; raise the limit only for real recursion |
-| Result with an impossible input | Missing constraint (TL-B, address, signature) or checker too weak | `problems/tlb-raw-fallback.md`, checker source |
-
-All `problems/*` paths are relative to `agents/`.
+| Result with an impossible input | Missing constraint (TL-B, address, signature) or checker too weak | [problems/tlb-raw-fallback.md](problems/tlb-raw-fallback.md), checker source |
 
 ## Things that look like problems but are not
 

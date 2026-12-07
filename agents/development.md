@@ -56,7 +56,7 @@
 ## Adding a regression test for an engine fix
 
 Every engine fix gets a test that fails before the fix. For new features and TVM semantics follow
-`agents/implementing-features.md` (comparison with concrete TVM is mandatory).
+[implementing-features.md](implementing-features.md) (comparison with concrete TVM is mandatory).
 
 - Integration tests: `tsa-test/src/test/kotlin/org/ton/examples/<topic>/`, contracts in
   `tsa-test/src/test/resources/<topic>/` (topics: `cell`, `tlb`, `hash`, `checkers`, `intercontract`,

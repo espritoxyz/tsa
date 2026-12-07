@@ -6,7 +6,7 @@ Applies to any new engine behavior: a new TVM instruction or mode, a new part of
 ## Workflow
 
 1. **Write a failing test first.** Add the smallest contract that exercises the feature and a test for it
-   (layout and helpers: `agents/development.md`). Run it on the current code and make sure it fails
+   (layout and helpers: [development.md](development.md)). Run it on the current code and make sure it fails
    for the expected reason: an unsupported instruction (`TODO("Unknown stmt: ...")` in the interpreters),
    a wrong result, a missing branch. A test that already passes does not test the feature.
 2. **Implement the feature.** Instructions are dispatched by category in `TvmInterpreter` to the

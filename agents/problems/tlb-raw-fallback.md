@@ -4,7 +4,7 @@ TSA keeps a TL-B view of cells next to the raw bits. While a slice has a TL-B st
 a value taken from typed TL-B fields: small, mostly concrete-width expressions. When the TL-B step
 gives up, the load reads raw bits from the cell data with `extract`/shifts over a 1023-bit vector.
 Raw reads make solver queries much heavier, and with a symbolic length they create shifts by
-symbolic amounts that block int-blasting (see `int-blasting.md`). A raw fallback is often the real
+symbolic amounts that block int-blasting (see [int-blasting.md](int-blasting.md)). A raw fallback is often the real
 cause of solver UNKNOWN.
 
 ## Symptoms
@@ -34,7 +34,7 @@ cause of solver UNKNOWN.
    `checkSat` returns null on UNKNOWN as well as on UNSAT. The frame then becomes
    `StackFrameOfUnknown(hasOffset = true)`, the cell stays unlabelled and all later loads from it
    are raw. Typical log order: the load instruction → `Forked with status: UNKNOWN` →
-   `Fallback to raw int load`. In that case fix the UNKNOWN first (`solver-unknown.md`).
+   `Fallback to raw int load`. In that case fix the UNKNOWN first ([solver-unknown.md](solver-unknown.md)).
 4. Cell addresses in logs (`0x...` concrete heap refs) are local to one run and one state.
    Correlate events across runs by instruction, message identifier or action order, not by address.
 

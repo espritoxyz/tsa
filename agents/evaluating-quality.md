@@ -2,7 +2,7 @@
 
 A run is good when it explored the behaviour that matters for the task, reported only real executions,
 and did so within the resource budget. No single number shows this. Go through the criteria below
-and note every red flag, then use `agents/diagnosing.md` to find the cause.
+and note every red flag, then use [diagnosing.md](diagnosing.md) to find the cause.
 
 Two ground rules:
 
@@ -17,7 +17,7 @@ Two ground rules:
 - Most signals below are debug-level log lines. The checker commands (`custom-checker`, `custom-checker-compiled`)
   and `opcodes` accept `-v`/`--verbose`, which sets the log level to debug.
   Other commands log at info level (`tsa-cli/src/main/resources/logback.xml`); for them pass a custom config with
-  `-Dlogback.configurationFile` (see `agents/running-analysis.md`).
+  `-Dlogback.configurationFile` (see [running-analysis.md](running-analysis.md)).
 - Logs go to stdout. Without `-o`/`--output` the SARIF report is printed to stdout as well — always use `-o`.
 - Debug logs contain lines several megabytes long (cell dumps, the `TvmMachine.analyze(...)` call).
   Count with `grep -c`, `grep -o ... | sort | uniq -c` or stream with `awk`.
@@ -51,7 +51,7 @@ Red flags:
   in small numbers; if only prefixes exist, the later part of the path was not reached.
 - Empty `msgIds` everywhere although the contract sends messages. `msgIds` records the messages dispatched by a
   successful action phase, so it is empty when the action phase is skipped (`--disable-out-message-analysis`)
-  or fails. See `agents/problems/missing-messages.md`.
+  or fails. See [problems/missing-messages.md](problems/missing-messages.md).
 
 ## 2. Solver health
 
@@ -74,7 +74,7 @@ Red flags:
 - UNKNOWNs concentrated on one instruction kind (`MULDIV*`, `DIV*`, loads of variable-length fields):
   usually a query that is not int-blasted or that TL-B left as raw bit arithmetic.
 - No `retrying with random_seed` lines at all while there are UNKNOWNs and int-blasting is on: the queries go to the
-  bit-vector solver. See `agents/problems/int-blasting.md`.
+  bit-vector solver. See [problems/int-blasting.md](problems/int-blasting.md).
 
 ## 3. TL-B health
 
@@ -127,7 +127,7 @@ grep -c 'Exception is thrown during the resolve of state' LOG
 ```
 
 States that died in postprocessing and states alive at the stop are visible in the `StateHistoryGraph` dump
-(debug log, see `agents/debugging-tools.md`).
+(debug log, see [debugging-tools.md](debugging-tools.md)).
 
 Red flags:
 
@@ -154,7 +154,7 @@ Red flags:
 - RSS far above the Java heap (`-Xmx`): native memory of the solver, not Java objects.
 - OOM kill or a kill by an external timeout: the SARIF report is written only at the end, so all results are lost.
 - One solver check running much longer than `--solver-timeout`.
-- See `agents/problems/native-memory-oom.md`.
+- See [problems/native-memory-oom.md](problems/native-memory-oom.md).
 
 ## 7. Validity of results
 

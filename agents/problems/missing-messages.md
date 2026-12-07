@@ -46,10 +46,10 @@ the contract's code allows.
 Work through the list in order and stop at the first item that explains the loss.
 
 1. **Was the send executed?** With debug logging, grep `SENDRAWMSG with id`. If it is absent, the branch with
-   the send was not reached. Go to `agents/problems/path-selection-and-stopping.md`,
-   `agents/problems/loop-limit-drops.md` or `agents/problems/solver-unknown.md`.
+   the send was not reached. Go to [path-selection-and-stopping.md](path-selection-and-stopping.md),
+   [loop-limit-drops.md](loop-limit-drops.md) or [solver-unknown.md](solver-unknown.md).
 2. **Did the state survive the compute phase?** In the `StateHistoryGraph` dump (see
-   `agents/debugging-tools.md`), follow the state that sent. A `-> Dead by ... (inst THROW...)` after the
+   [../debugging-tools.md](../debugging-tools.md)), follow the state that sent. A `-> Dead by ... (inst THROW...)` after the
    send means the compute phase failed. Then:
    - inside a `tsa_forbid_failures()` scope, failing executions are dropped right at the failing
      step (`TvmStepScopeManager.stepResult` filters exceptional states when
@@ -66,13 +66,13 @@ Work through the list in order and stop at the first item that explains the loss
    - So do soft failures such as `TvmSymbolicC5`.
    - So do action-phase failures (`ActionHandlingResult.RealFailure` / `SoftFailure`: insufficient funds,
      incompatible modes, double send of remaining value, constructed message cell overflow).
-   - UNKNOWN here is usually TL-B or fee arithmetic. See `agents/problems/tlb-raw-fallback.md`.
+   - UNKNOWN here is usually TL-B or fee arithmetic. See [tlb-raw-fallback.md](tlb-raw-fallback.md).
 5. **Was the state deprioritized or dropped by the selector?**
    - `addr_none` variants of `LDMSGADDR` are `SemanticPriority.LOW` and are **dropped by the CLI unless
      `--analyze-low-priority-states`** is given.
    - Loop limit drops, and timeout with live states: see
-     `agents/problems/path-selection-and-stopping.md`.
-6. **Did the state die in postprocessing?** See `agents/problems/postprocess-drops.md`.
+     [path-selection-and-stopping.md](path-selection-and-stopping.md).
+6. **Did the state die in postprocessing?** See [postprocess-drops.md](postprocess-drops.md).
 
 ## Temporary instrumentation
 
