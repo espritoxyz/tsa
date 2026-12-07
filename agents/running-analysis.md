@@ -79,10 +79,13 @@ Not used in current work; neither basic nor tuning.
 - `--no-tlb-checks`: turns off TL-B parsing checks, i.e. reporting reads that contradict the TL-B scheme as
   `TvmStructuralError` (a soft failure, not a TVM exception). Checker commands always run with these checks off anyway.
 
-The CLI always sets `quietMode = true`: an internal TSA error (a Kotlin exception thrown by the engine while
-interpreting an instruction or resolving a test) kills only that state instead of the whole analysis.
-This is not about TVM exceptions of the contract (`THROW`, cell underflow, ...): those are normal execution
-results. Internal errors are still logged (`Exception is thrown during ...`), so look for them in the log.
+## Internal engine errors
+
+The CLI always runs with `TvmOptions.quietMode = true` (not a CLI option). In this mode an internal TSA error —
+a Kotlin exception thrown by the engine while interpreting an instruction or resolving a test — kills only that
+state instead of the whole analysis. This is not about TVM exceptions of the contract (`THROW`, cell underflow, ...):
+those are normal execution results. Internal errors are logged (`Exception is thrown during ...`);
+always look for them in the log, as each one is a lost state and a TSA bug.
 
 ## Outputs
 
