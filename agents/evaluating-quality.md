@@ -83,8 +83,7 @@ What to look at: loads that TL-B memory could not serve and that were read as ra
 How to measure:
 
 ```bash
-grep -c 'Fallback to raw int load' LOG
-grep -c 'Fallback to raw coins read' LOG
+grep -o 'Fallback to raw [a-z -]*' LOG | sort | uniq -c   # int load, coins read, bit array load, address load, ...
 ```
 
 In tests, `TvmTestDebugInfo.tlbMemoryMisses` counts misses per test when `TvmOptions.collectTlbMemoryStats = true`

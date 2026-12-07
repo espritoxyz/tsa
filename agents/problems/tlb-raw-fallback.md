@@ -9,19 +9,22 @@ cause of solver UNKNOWN.
 
 ## Symptoms
 
-- Debug log contains `Fallback to raw int load` or `Fallback to raw coins read`.
+- Debug log contains `Fallback to raw <kind>` (`int load`, `coins read`, `bit array load`, `address load`,
+  `little-endian int load`, `maybe bit load`).
 - Solver UNKNOWN, slow forks or native memory growth right after loads from message bodies, `c4`
   or dictionary values.
 - Tests resolved with `collectTlbMemoryStats = true` report `debugInfo.tlbMemoryMisses > 0`.
 
 ## How to confirm
 
-1. Run with debug logging and search for `Fallback to raw`. The message exists only in
-   `sliceLoadIntTlb` and `sliceLoadGramsTlb` (`tsa-core/.../machine/state/TvmSliceUtils.kt`).
-   It is printed only when the raw value is **not** concrete (`value !is KInterpretedValue`).
-   Raw reads of concrete data are silent, and other loads (bit arrays, addresses, loads from
-   `TvmCellInterpreter`/`TvmDictOperationInterpreter` that call `makeSliceTypeLoad` directly)
-   never log. So the absence of the message does not prove that TL-B worked.
+1. Run with debug logging and count `Fallback to raw` by kind:
+   `grep -o 'Fallback to raw [a-z -]*' LOG | sort | uniq -c`. Every raw branch after
+   `makeSliceTypeLoad` logs through `logRawFallback` (`tsa-core/.../machine/state/TvmSliceUtils.kt`);
+   when adding a new load with a raw branch, call it there too.
+   The message is printed only when the raw value is **not** concrete (`value !is KInterpretedValue`):
+   raw reads of concrete data are harmless and silent. Loads that bypass `makeSliceTypeLoad`
+   (direct `slicePreload*` calls) are not TL-B loads and never log, so the absence of the message
+   does not prove that TL-B worked.
 2. Count misses: with `TvmOptions.collectTlbMemoryStats = true`, `makeSliceTypeLoad`
    (`TvmDataCellTypesHandlers.kt`) adds every load without a TL-B value to
    `debugInfo.tlbMemoryMisses` (hits go to `tlbMemoryHits`). `TvmSymbolicTestFull.debugInfo.tlbMemoryMisses`

@@ -39,7 +39,7 @@ A limit is the right fix only when the analysis is correct and simply needs more
 | `Forked with status: UNKNOWN`, branches lost | Heavy query: raw TL-B data, not int-blasted, nonlinear arithmetic | `problems/solver-unknown.md` |
 | UNKNOWNs on `MUL*`/`DIV*`/shifts; no `retrying with random_seed` lines | Expression rejected by the int-blasting filter (symbolic shift, raw bit-vector op) | `problems/int-blasting.md` |
 | Queries contain large `ite` trees, repeated `zero_extend`/`extract`, shifts by `ite` | Missing simplification in `TvmContext` | `problems/simplifications.md` |
-| `Fallback to raw int load` / `Fallback to raw coins read`, `tlbMemoryMisses > 0` | TL-B label lost or not assigned for this slice | `problems/tlb-raw-fallback.md` |
+| `Fallback to raw <kind>`, `tlbMemoryMisses > 0` | TL-B label lost or not assigned for this slice | `problems/tlb-raw-fallback.md` |
 | RSS grows far above `-Xmx`, OOM kill, one solver check never returns | Native solver memory on a heavy query; solver hang in assert or check | `problems/native-memory-oom.md` |
 | `Stop reasons` present, expected branches alive at the stop, timeout reached | Exploration order, seed strategy, time extension | `problems/path-selection-and-stopping.md` |
 | `Drop state <id> \| iteration limit exceeded` | Fork points registered where nothing really forked, or a loop over input data | `problems/loop-limit-drops.md` |

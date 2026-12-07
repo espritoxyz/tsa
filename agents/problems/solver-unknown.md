@@ -31,8 +31,8 @@ Go through these checks in order:
    / `Switched to bv solver` at DEBUG. A query with multiplication/division that stays on the BV
    solver (Yices) is the most common cause of UNKNOWN and memory blowup. Details and diagnosis:
    [int-blasting.md](int-blasting.md).
-2. **Did TL-B memory fall back to raw reads?** Look for `Fallback to raw int load` and
-   `Fallback to raw coins read` (`TvmSliceUtils.kt`). Raw reads replace typed TL-B fields with
+2. **Did TL-B memory fall back to raw reads?** Look for `Fallback to raw <kind>`
+   (`logRawFallback` in `TvmSliceUtils.kt`). Raw reads replace typed TL-B fields with
    shifts/extracts over the whole cell data and make queries much heavier. See
    [tlb-raw-fallback.md](tlb-raw-fallback.md). Two caveats:
    - the raw read can itself be a *consequence* of an earlier UNKNOWN:
