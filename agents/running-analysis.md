@@ -50,7 +50,7 @@ These describe the task itself. Set them as the task requires.
 | `--continue-on-contract-exception` | `stopOnFirstError = false` | |
 | `--analyze-bounced-messages` | `analyzeBouncedMessaged` | |
 | `--covered-instructions-list <file>` | — | Writes covered instructions (hash+offset). |
-| `-t <tlb.json>` | input TL-B | TL-B scheme of the inputs. |
+| `--add-timeout-if-not-satiated` | `addTimeoutIfNotSatiated` | Extends the timeout while uncovered instructions remain. Needs `--timeout`; incompatible with `--opcode`. |
 
 ### Tuning options
 
@@ -64,13 +64,15 @@ or when the user asks. Do not read the linked `problems/` files unless such a de
 | `--iteration-limit <n>` / `--no-iteration-limit` | `loopIterationLimit` | Default 2. Counts only loop iterations where the state forked. See [problems/loop-limit-drops.md](problems/loop-limit-drops.md). |
 | `--max-recursion-depth <n>` / `--no-recursion-depth-limit` | `maxRecursionDepth` | Default 2. |
 | `--no-int-blasting` | `useIntBlasting = false` | Int-blasting is on by default. See [problems/int-blasting.md](problems/int-blasting.md). |
-| `--add-timeout-if-not-satiated` | `addTimeoutIfNotSatiated` | Extends the timeout while uncovered instructions remain. Needs `--timeout`; incompatible with `--opcode`. |
 | `--group-states-by-out-messages` | `groupByOutOpcodes` | Groups states by the identifiers of sent messages (`TvmOutOpcodePathSelector`). |
 | `--strict-dfs-path-selector` | `pathSelectionStrategy = DFS_STRICT` | Default is `DFS_BASED` (seed-based, not plain DFS). See [problems/path-selection-and-stopping.md](problems/path-selection-and-stopping.md). |
 | `--analyze-low-priority-states` | `ignoreLowPriorityStates = false` | By default states with `SemanticPriority.LOW` (e.g. `addr_none` branches of address loads) are dropped. |
 | `--short-resolve` | `shortResolve` | Faster; tests lack input, coverage and events. |
 | `--save-trace-path <file> --save-trace-exit-code <c>` / `--follow-trace <file>` | `followTrace` | Save the trace of one test, then re-explore only that trace. Useful to reproduce one path cheaply. |
-| `--no-tlb-checks` | `turnOnTLBParsingChecks` | Checker commands always run with TL-B parsing checks off. |
+
+Legacy: `-t <tlb.json>` (TL-B scheme of the inputs) and `--no-tlb-checks` (checker commands always run with
+TL-B parsing checks off anyway). Inside the engine TL-B is used as an optimization of cell memory
+(see [problems/tlb-raw-fallback.md](problems/tlb-raw-fallback.md)), not as a way to specify the input format.
 
 The CLI always sets `quietMode = true`: an exception inside one step kills only that state instead of
 the whole analysis. Exceptions are still logged, so look for them in the log.
