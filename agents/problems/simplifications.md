@@ -12,8 +12,9 @@ TSA creates goes through them. Use this file when [solver-unknown.md](solver-unk
   (non-constant shift amount that is an ITE of constants, bitwise op that can be split).
 - The query explodes in size: ITE trees over concrete values, nonlinear ops distributed over
   ITEs with symbolic leaves, repeated extract/concat/extension chains.
-- A comparison or equality can be decided or narrowed syntactically (e.g. `0 <= zext(x)` is true —
-  already in `mkBvSignedLessOrEqualExpr`).
+- A comparison or equality can be decided or narrowed syntactically (e.g. signed comparisons with
+  `zero_extend` — `compareSignedWithZeroExtension` in `mkBvSignedLessOrEqualExpr`, and
+  `const == zero_extend(x)` in `mkEq`).
 
 Find the pattern first: dump the slow query (see [solver-unknown.md](solver-unknown.md)) and
 count node kinds. Do not guess.
@@ -28,7 +29,11 @@ count node kinds. Do not guess.
     mirror case, and the matching-condition case; returns null if nothing applies;
   - `distributeOverMatchingIte(lhs, rhs, op)` — only when both sides are ITEs with the same
     condition (operand sorts may differ, used by `mkBvConcatExpr`);
-  - `distributeUnaryOverIte(value, op)` — `op(ite(c,t,f))` → `ite(c, op(t), op(f))`.
+  - `distributeUnaryOverIte(value, op)` — `op(ite(c,t,f))` → `ite(c, op(t), op(f))`;
+  - `distributeOverIteWithConcreteLeaves(lhs, rhs, op)` — `distributeOverIte` only if an ITE operand
+    has only concrete leaves (`isIteWithConcreteLeaves`, at most `MAX_CONCRETE_ITE_LEAVES = 32`).
+    Used for `mkTvmMul`, `mkTvmSignedDiv`, `mkTvmSignedMod`: each resulting operation gets a
+    concrete operand, while distribution over symbolic leaves would multiply nonlinear terms.
 - `mkIte` collapses trees with only concrete leaves via `summarizeConcreteIte` /
   `simplifyConcreteIte` (limits `MAX_CONCRETE_ITE_VALUES = 16`, `MAX_CONCRETE_ITE_NODES = 64`;
   applied only if it reduces the number of ITE nodes; rebuilt with `mkIteNoSimplify`), then applies
@@ -46,10 +51,8 @@ count node kinds. Do not guess.
    generic distribution, and return early. Prefer the helpers above to hand-written `mkIte`.
 2. Bound the blowup. Distribution over an ITE duplicates the other operand:
    - for cheap linear ops this is usually fine;
-   - for nonlinear ops (`mkTvmMul`, `mkTvmSignedDiv`, `mkTvmSignedMod`, `mkBvMulExpr`) distribution
-     over ITEs with symbolic leaves multiplies the number of nonlinear terms. Prefer distributing
-     only when all leaves of the ITE are concrete (check with `tryTransformToIteWithConcreteLeaves`
-     or a leaf counter) and cap the number of leaves;
+   - for nonlinear ops distribution over ITEs with symbolic leaves multiplies the number of
+     nonlinear terms: use `distributeOverIteWithConcreteLeaves`;
    - `mkBvConcatExpr` distributes a single ITE only when the other side is a concrete value — follow
      that pattern for ops whose operand is expensive to duplicate.
 3. For shifts by an ITE of constants, produce `ite(c, x op k1, x op k2)` so each branch has a
@@ -71,6 +74,7 @@ count node kinds. Do not guess.
     form), then with `KYicesSolver(ctx)` assert `simplified != reference` and require
     `KSolverStatus.UNSAT`. Cover boundary constants (0, ±1, max/min of the narrow and wide sort,
     width − 1, width) and every sort pair you touch.
+  Examples: `TvmContextComparisonSimplificationTest`, `TvmContextShiftSimplificationTest`.
 - Integration: run the `tsa-test` packages that exercise the pattern (`cell`, `tlb`, `ints`,
   `division`, `dict`, `messages`, `checkers`) — see [../development.md](../development.md).
 - Measure on the analysis that motivated the rule: UNKNOWN count, results, time, RSS.
@@ -87,8 +91,6 @@ count node kinds. Do not guess.
 
 ## Known limitations and open points
 
-- `mkBvLogicalShiftRightExpr` handles only shifts of concat by constants; shifts by an ITE of
-  constants are not distributed there.
 - `mkBvAndExprSimplified`/`mkBvOrExprSimplified` hand-write ITE distribution instead of using the
   helpers; `mkBvOrExprSimplified` lacks the case where `arg1` is an ITE with concrete branches that
   `mkBvAndExprSimplified` has.

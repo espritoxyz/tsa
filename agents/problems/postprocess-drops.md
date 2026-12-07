@@ -25,9 +25,8 @@ death. Messages in `TvmPostProcessor.postProcessState` (`tsa-core/.../interprete
 | `Cannot get model after hashEqualityTransformer (solver result: ...)` | new constraints UNSAT or UNKNOWN |
 | `Changing state after solving constraints from hashEqualityTransformer` | constraints were rewritten; postprocess restarts on a clone |
 | `Cannot assert random address constraints` / `public key` / `signature` / `structural constraints` | the corresponding fixation failed |
-
-Deferred-symbol fixation (`postprocessDeferredEvalSymbols`) returns null without a dedicated
-message; the solver line right before the death tells the status.
+| `Cannot create fixation constraint for <symbol class>` | a deferred symbol could not be fixed from the model |
+| `Cannot assert fixation constraints for deferred symbols: {<symbol class>=<count>, ...}` | the fixation of a layer of deferred symbols is UNSAT or UNKNOWN |
 
 Timing heuristic: with `LoggingSolver` (enabled in debug) every check prints
 `Forked with status: SAT|UNSAT|UNKNOWN`. If the gap between `Changing state ...` (or the last
@@ -81,10 +80,9 @@ and every postprocess step treats null as death. UNKNOWN is never kept as "maybe
 ## Related: UNKNOWN while asserting input constraints
 
 `ReceiverInput.assertArgConstraints` (`state/input/ReceiverInput.kt`) asserts message constraints
-when the full input message is constructed. On UNSAT it calls `error("Cannot assert recv_internal
-constraints")`, on UNKNOWN `error("Unknown result while asserting recv_internal constraints")`,
-so a solver UNKNOWN here becomes an `IllegalStateException`, not a quiet branch drop. It is caught
-only inside an interpreter step with `TvmOptions.quietMode = true`, where it is logged as
+when the full input message is constructed. On UNKNOWN the branch is dropped silently. On UNSAT it
+calls `error("Cannot assert recv_internal constraints")`: this is an engine bug. The exception is
+caught only inside an interpreter step with `TvmOptions.quietMode = true`, where it is logged as
 `Exception is thrown during the interpretation of ... dropping the state.`; otherwise the analysis
 fails.
 

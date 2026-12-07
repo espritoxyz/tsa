@@ -4,6 +4,28 @@ A run is good when it explored the behaviour that matters for the task, reported
 and did so within the resource budget. No single number shows this. Go through the criteria below
 and note every red flag, then use [diagnosing.md](diagnosing.md) to find the cause.
 
+Start from the outcome of the run; it decides where the effort goes:
+
+- **Something was found** (the SARIF report has results relevant to the task). The focus is on
+  **interpreting the results**: each reported execution is a candidate proof of a bug and has to be
+  understood and confirmed before it is reported. Quality metrics are secondary here: a confirmed execution
+  is a valid finding even if the run was otherwise poor.
+- **Nothing was found** (no results, or none relevant). The focus is on **evaluating the quality of the
+  analysis**: an empty report means something only if the run explored the behaviour that matters.
+
+| Section | Something found | Nothing found |
+|---|---|---|
+| [1. Results](#1-results-sarif) | List the results to interpret; check that each expected scenario is covered | Check that nothing expected is missing |
+| [2. Solver health](#2-solver-health) | Only for expected behaviour that was not found | Main check |
+| [3. TL-B health](#3-tl-b-health) | Only for expected behaviour that was not found | Main check |
+| [4. Coverage](#4-coverage) | Only for expected behaviour that was not found | Main check |
+| [5. Exploration completeness](#5-exploration-completeness) | Only for expected behaviour that was not found | Main check |
+| [6. Resources](#6-resources) | Only if the run was killed or results were lost | Main check |
+| [7. Interpreting a found execution](#7-interpreting-a-found-execution) | **Main work** | Not applicable |
+
+A run often has both: some properties fired and others did not. Then interpret the results that were found
+(section 7) and evaluate the quality for the properties that were not (sections 1–6).
+
 Two ground rules:
 
 - **Expected behaviour comes from the contract source or from the user**, never from the TSA output.
@@ -104,7 +126,8 @@ What to look at:
 
 - `--covered-instructions-list <file>` writes the covered instructions (`<cellHash> <offset>`) of the reported
   tests. It is empty with `--short-resolve`.
-- The `opcodes` command lists the top-level opcodes of a contract; compare them with the opcodes reached.
+- The `opcodes` command ([running-analysis.md](running-analysis.md#opcodes-command)) lists the top-level
+  opcodes of a contract; compare them with the opcodes reached.
 - Exit codes found (section 1) and message-ID sets per branch.
 
 Red flags:
@@ -159,26 +182,63 @@ Red flags:
 - One solver check running much longer than `--solver-timeout`.
 - See [problems/native-memory-oom.md](problems/native-memory-oom.md).
 
-## 7. Validity of results
+## 7. Interpreting a found execution
 
-What to look at: whether a reported execution can really happen.
+A SARIF result is one concrete execution that ended with a failure: successful executions are not reported.
+The values in it come from a solver model of the path: every value the path constrains is what the path needs,
+every other value is arbitrary. The goal is to decide whether the execution is a real, reachable scenario
+(then it is a proof of the bug) or an artifact of an under-constrained setup or of a TSA defect.
 
-How to check:
+### What the result contains
 
-- Reproduce the reported inputs: `usedParameters`, `rootContractInitialC4`, `additionalInputs` from SARIF, or
-  the files written by `-e`/`--exported-inputs` (checker commands; one folder per execution with c4 and message bodies).
-- Check the path against the source: the opcode, the sender, the checks passed on the way.
+The fields of a SARIF result and the layout of the exported inputs (`-e <dir>`) are described in
+[running-analysis.md](running-analysis.md#outputs). For interpretation:
 
-Red flags:
+- Run with `-e`: `execution_<i>/c4_<id>/` is the only full record of the initial state of the analyzed contracts,
+  and `execution_<i>` matches the `i`-th SARIF result.
+- In checker commands `usedParameters` and `rootContractInitialC4` describe the checker, not the analyzed contracts.
+  The messages to the analyzed contracts are in `additionalInputs` (and `msgBody_<input_id>/`).
+- `cell-types.yaml` lists only the fields the contract read. Bits that no load touched are arbitrary model values
+  and do not matter for the path, except in a cell whose hash or equality with another cell is checked:
+  then all bits matter.
 
-- An execution that violates a check in the source (signature, sender, balance).
-- An execution with an input the real system cannot produce (wrong message layout, address of the wrong length):
-  the checker does not constrain this input.
-- `Resolving contradicting state!` errors or inputs that do not decode.
-- A checker property fires only on inputs the checker did not constrain (the checker is too weak, not the contract).
+### Steps
 
-## Recording the evaluation
+1. **Classify the failure.** Who ended the execution and with what:
+   - the checker's `throw` = the property the checker encodes is violated (if the checker uses `throw` for that);
+   - an exit code of an analyzed contract = an ordinary contract exception. Without `--continue-on-contract-exception`
+     it ends the whole execution (see [running-analysis.md](running-analysis.md)), so it is not a property violation
+     by itself;
+   - soft failures and structural (TL-B) errors are TSA-level outcomes, not TVM exceptions.
 
-For each run note: the command line and jar commit, stop reason, time, peak RSS, result counts by exit code,
-message-ID sets, UNKNOWN and fallback counts, drops by kind, and which expected behaviours were and were not reached.
-Compare runs only when they use the same options and the same contract revision.
+   Use `events` (the last `contractId` and its phase summaries) and `position.cellHashHex` (which code cell) to tell them apart.
+2. **Reconstruct the scenario.** From `events`, `additionalInputs` and `msgIds`: which messages the checker sent,
+   which contract handled each one, what it sent next, where it failed. Map every step to the source:
+   opcode, sender checks, branches taken.
+3. **Check that every input can occur on the real network.** This is where most false positives come from:
+   - Initial c4 of analyzed contracts: unless given with `-d` or constrained by the checker, it is arbitrary, and the
+     model may pick a state the contract can never reach (inconsistent totals, an owner field that is not a valid
+     address, a flag combination no handler sets). Check `c4_<id>/cell-types.yaml` against the invariants of the
+     contract.
+   - Sender (`srcAddress`): the network sets it. A path that needs the sender to be the owner, the master contract or
+     another privileged address is not an attack by an outsider.
+   - `bounced = true` cannot be forged by a sender; a result that needs it is relevant only as a real bounce
+     (see `--analyze-bounced-messages` in [running-analysis.md](running-analysis.md)).
+   - Message value, balances, time (`createdAt`, `eventTime`), fees: plausible for the scenario?
+   - Body layout: a body the real sender (another contract of the system, a wallet) never produces makes the
+     finding relevant only if an arbitrary sender is allowed.
+4. **Reproduce concretely.** A model can disagree with real TVM if TSA has a semantic bug. Run the scenario on a
+   concrete emulator: build the messages and the state from the `cell.boc` files and run them in `@ton/sandbox`
+   (the same emulator `TvmTestExecutor.executeGeneratedTests` uses in tests), or re-run TSA with the initial data
+   pinned (`-d execution_<i>/c4_<id>/cell.boc`) and check the result persists. To re-explore just this path,
+   use `--save-trace-path`/`--follow-trace` ([running-analysis.md](running-analysis.md)).
+5. **Conclude.** One of:
+   - a real bug: the scenario is reachable and reproduces concretely;
+   - the checker is too weak: the finding needs an input the checker does not constrain; strengthen the checker
+     (`tsa_assert`, pinned data) and re-run, the bug may still exist on realistic inputs;
+   - an unreachable initial state: constrain c4 or pass real data, and re-run;
+   - a TSA defect: the concrete run differs from the reported one (or `Resolving contradicting state!` appears);
+     treat it as an engine bug ([implementing-features.md](implementing-features.md) for semantics fixes).
+
+When reporting a real finding, give the scenario in source terms, the concrete inputs (the exported cells and
+the SARIF message fields) and how it was reproduced.

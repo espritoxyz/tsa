@@ -13,7 +13,7 @@ In practice only three commands are used:
 |---|---|
 | `custom-checker --checker <checker.fc> -c <type> <path> ...` | Checking a property with a checker contract written in FunC; analyzed contracts given as `-c func\|fift\|boc\|tact ...`. |
 | `custom-checker-compiled --checker <checker.boc> -c <contract.boc> ...` | Same with a precompiled BoC checker and BoC contracts. |
-| `opcodes -i <file.boc> -o <out.txt> [-t <sec>] [-v]` | Listing the top-level opcodes a contract accepts, to choose `--opcode` values and check coverage (see [debugging-tools.md](debugging-tools.md)). |
+| `opcodes -i <file.boc> -o <out.txt> [-t <sec>] [-v]` | Listing the top-level opcodes a contract accepts, to choose `--opcode` values and check coverage (see [below](#opcodes-command)). |
 
 Checker commands:
 
@@ -25,10 +25,29 @@ Checker commands:
 - `--opcode <n>` (repeatable) divides analysis time between the given opcodes of input 0.
 - `-s <scheme.json>` adds an inter-contract communication scheme (`docs/reference/inter-contract.md`).
 - `--disable-out-message-analysis` skips the action phase (incompatible with `-s`); `on_out_message` is not called.
-- `-e <dir>` exports concrete inputs of each result (see Outputs). `-v` turns on debug logs.
+- `-e <dir>` exports the concrete inputs of each result as cells ([Exported inputs](#exported-inputs)).
+  Always pass it when the results will be examined: it is the only full record of the initial state of the
+  analyzed contracts. `-v` turns on debug logs.
 - `--fift-std <dir>` (FunC checker only) must point to a directory with `Asm.fif` and `Fift.fif`
   (the repo has one in `tsa-test/src/test/resources/fiftstdlib`).
 - Stopping strategies: `docs/reference/stopping.md`.
+
+### `opcodes` command
+
+`TvmOpcodeExtractor` (`tsa-core/src/main/kotlin/org/usvm/machine/TvmOpcodeExtractor.kt`) explores
+`recv_internal` with BFS (`BFS_BASED`, failures excluded) and reads the first 32 bits of the body.
+
+- It fixes a pseudo-random `randomOpcode`. While `opcode == randomOpcode` is satisfiable, the state
+  continues: the contract has not yet constrained the opcode.
+- When it becomes unsatisfiable (or UNKNOWN), `listPossibleOpcodes` enumerates up to 10 models of the
+  opcode, records them and stops the state (debug log: `Opcode extraction: state <id>, opcodes ...`).
+  A state with more than 10 possible opcodes is dropped
+  (`Opcode extraction: enumeration limit is exhausted, killing the state`).
+- At the end, states still compatible with `randomOpcode` contribute nothing specific: they are
+  fallback paths that accept any opcode.
+- If the output misses an opcode you see in the source, first check that the BoC matches the source
+  revision, then whether the constant is a nested payload tag rather than a top-level opcode
+  (compare as a 32-bit value).
 
 Legacy commands, not used in current work: `func`, `fift`, `boc`, `tact` (error detection without a checker),
 `inter-contract` (scheme-driven analysis without a checker), `test-gen`. Use them only when asked;
@@ -139,16 +158,54 @@ always look for them in the log, as each one is a lost state and a TSA bug.
 - Per result (`tsa-sarif/src/main/kotlin/org/ton/sarif/SarifReport.kt`):
   - `ruleId`, `message.text` (the `TvmFailure` with exit code, type and phase);
   - `locations[].logicalLocations[].properties.position` (`cellHashHex`, `offset`) and `inst`;
-  - `properties.usedParameters` (the input message), `rootContractInitialC4`, `additionalInputs`,
-    `fetchedValues`, `events`, `initialBalance`;
+  - `properties.additionalInputs`: the messages the checker sent (`tsa_send_internal_message` /
+    `tsa_send_external_message`), keyed by `input_id`: `msgBody`, `srcAddress`, `msgValue`, `bounce`, `bounced`,
+    `fwdFee`, `createdLt`, `createdAt`;
+  - `properties.events`: the message-driven executions in order (`contractId`, `incomingMessage`, `eventTime`,
+    `gasUsage`, `computeFee`, `computePhaseResultSummary`, `actionPhaseResultSummary`);
+  - `properties.fetchedValues` (values captured with `tsa_fetch_value`), `initialBalance` per contract;
+  - `properties.usedParameters` and `rootContractInitialC4`: the input and c4 of the root contract. In checker
+    commands the root is the checker, so these describe the checker, not the analyzed contracts;
   - `properties.msgIds`: map from the integer message ID to its `MsgIdentifier` (call stack + counter)
     for the messages sent on this path;
   - `properties.authAnalysis`.
 - `runs[0].properties.coverage`: transitive coverage per method (legacy error-detection commands only).
-- Checker commands with `-e <dir>` export concrete inputs per result:
-  `<dir>/execution_<i>/{c4_<contract>,msgBody_<input>,fetched_<id>}/` with `cell.boc`, `boc-hex.txt`,
-  `box-base64.txt`, `cell-text.txt`, `cell-types.yaml`. The directory is wiped first.
 - `opcodes` writes one opcode per line to `-o`.
+
+### Exported inputs
+
+`-e <dir>` (`--exported-inputs`, checker commands only) writes the concrete inputs of every reported execution as
+cells that can be loaded into an emulator, decoded or passed back to TSA. Written by
+`AbstractCheckerAnalysis.dumpExportedInputs` (`tsa-cli/src/main/kotlin/org/ton/commands/`).
+
+- The directory is **wiped** first, then filled with `execution_<i>/`, where `i` is the index of the result in
+  `runs[0].results` of the SARIF report from the same run.
+- Nothing is exported with `--short-resolve` (its results carry no inputs).
+- Contract ids: the checker is 0, analyzed contracts are 1, 2, ... in `-c` order.
+
+Contents of `execution_<i>/`:
+
+| Folder | What it is |
+|---|---|
+| `c4_<contractId>/` | The initial persistent data (c4) of each analyzed contract; the checker is excluded. Unless the data was given with `-d`, this is the state the solver chose for this execution. It is not in SARIF in this form: export it whenever results are examined. |
+| `msgBody_<inputId>/` | The body of the message the checker sent with that `input_id`, from its current data position. The other message fields (sender, value, flags, time) are in SARIF `additionalInputs`. |
+| `fetched_<valueId>/` | Cells and slices captured with `tsa_fetch_value(value, value_id)` (slices only when read from position 0). Integers and other values are only in SARIF `fetchedValues`. |
+
+Every folder holds the same cell in several forms:
+
+- `cell.boc` (bag of cells), `boc-hex.txt`, `box-base64.txt` (base64; the file name has this typo);
+- `cell-text.txt`: bits and refs as text;
+- `cell-types.yaml` (`tsa-core/.../test/resolver/PrettyCell.kt`): the cell as the contract read it, the fields
+  in the order of their offsets with lengths (`int`, `uint`, `address`, `coins`, `bits`), and refs recursively.
+  A dictionary is shown only as `DictCell`; its content is in the BoC. Bits that no load touched are not
+  listed: they are model values that the path did not constrain (often zeros).
+
+Not exported: contract addresses and c7. If a result depends on them, pin them (`-a`) or capture them with
+`tsa_fetch_value`.
+
+Typical uses: decode the state and messages of a finding with `cell-types.yaml`; reproduce it in
+`@ton/sandbox` from the `cell.boc` files; re-run TSA with the found state pinned (`-d execution_<i>/c4_<id>/cell.boc`).
+How to interpret a result: [evaluating-quality.md](evaluating-quality.md#7-interpreting-a-found-execution).
 
 ## Logs
 

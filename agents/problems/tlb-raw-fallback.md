@@ -74,7 +74,8 @@ cause of solver UNKNOWN.
   (`dataCellInfoStorage.mapper.getTlbBuilder`): `storeIntTlbLabelToBuilder` (concrete value and
   size → `addTlbConstantToBuilder`), `storeCoinTlbLabelToBuilder`, `storeCellDataTlbLabelInBuilder`
   (concrete data → constant), `storeSliceTlbLabelInBuilder` (a slice → `TlbAddressByRef` if it is
-  an address, otherwise `TlbBitArrayByRef(sliceLength)`). `builderToCell` copies the builder
+  an address; a constant if all its bits are concrete — a constant tail of a `ConstTlbStackFrame` or
+  concrete data of an allocated cell; otherwise `TlbBitArrayByRef(sliceLength)`). `builderToCell` copies the builder
   structure into the new cell; `makeCellToSlice` creates the slice's initial stack.
   A builder has a structure only if it was created with one (`allocEmptyBuilderWithTlb`, `NEWC`) and every
   store on the way kept it; a store that does not support TL-B leaves the result builder without a structure.
@@ -88,18 +89,23 @@ cause of solver UNKNOWN.
 
 ## Typical causes and where to look
 
-- **A stored slice labelled by reference.** `TlbBitArrayByRef(len)` accepts only a bit-array read
-  of exactly `len` bits. The first narrower read (e.g. a 1-bit flag) is a `StepError`; for an
-  allocated cell it is ignored and the rest of the cell is read raw. Typical for `STSLICECONST`,
-  `PUSHSLICE`+`STSLICER` or a constant tail copied with `STSLICE`. Look at
-  `storeSliceTlbLabelInBuilder` (`TvmDataCellTypesHandlers.kt`).
-- **Fresh symbolic slices without labels.** Values read from input dictionaries
-  (`dictGetValue` in `TvmDictRegion.kt`) and other freshly made symbolic slices have no TL-B stack,
-  so every load from them is raw.
+- **A stored symbolic slice labelled by reference.** `TlbBitArrayByRef(len)` accepts only a
+  bit-array read of exactly `len` bits. The first narrower read (e.g. a 1-bit flag) is a `StepError`;
+  for an allocated cell it is ignored and the rest of the cell is read raw. Fully concrete slices
+  are stored as constants and do not have this problem. Look at `storeSliceTlbLabelInBuilder`
+  (`TvmDataCellTypesHandlers.kt`).
+- **Fresh symbolic slices without labels.** Freshly made symbolic slices have no TL-B stack, so
+  every load from them is raw. Values of input dictionaries get `compositeLabelOfUnknown` in
+  `assignTlbToInputDictValue` (`TvmDictOperationInterpreter`); a new source of fresh slices needs
+  the same treatment.
 - **Coins/VarUInteger with a symbolic length.** In the raw branch of `sliceLoadGramsTlb` the
-  4-bit length is raw and the value size is `length << 3`, a symbolic shift amount. Shifts by
-  non-constant amounts are rejected by `Bv2IntExprFilter` (`excludeNonConstShift = true` in
-  `TvmComponents.kt`), so the query goes to the bit-vector solver.
+  4-bit length is raw. `slicePreloadCoinsValue` reads the value as an ITE over all 15 lengths, each
+  with a concrete shift, and binds it to a fresh symbol (so the ITE is not copied into every later
+  term). A read with the size `length << 3` would be a shift by a symbolic amount, which
+  `Bv2IntExprFilter` rejects (`excludeNonConstShift = true` in `TvmComponents.kt`).
+- **Comparison of slices (`SDEQ`).** `slicesDataBitsAreEqual` reads the data of both slices;
+  if exactly one length is concrete, `SDEQ` first forks on equal lengths, so the branch with
+  different lengths reads nothing.
 - **Early UNKNOWN in `StackFrameOfUnknown.step`** (see "How to confirm", step 3).
 - **Read type not accepted by the label** — check `accepts`/`passBitArrayRead` in
   `TvmTypeUtils.kt` for the label and read pair.
@@ -108,8 +114,8 @@ cause of solver UNKNOWN.
 
 - **Add a "do not fall back" case at the store side.** If the stored data is fully concrete,
   store it as a constant (`addTlbConstantToBuilder`) instead of a by-reference label, the same way
-  `storeIntTlbLabelToBuilder` and `storeCellDataTlbLabelInBuilder` already do for concrete
-  values. `ConstTlbStackFrame` then serves reads of any width.
+  `storeIntTlbLabelToBuilder`, `storeCellDataTlbLabelInBuilder` and `storeSliceTlbLabelInBuilder`
+  do for concrete values. `ConstTlbStackFrame` then serves reads of any width.
 - **Give a fresh slice a label.** Map it to a stack built from `compositeLabelOfUnknown`
   (`TlbStack.new(ctx, label)` via `sliceMapper.allocateInitialSlice`/`mapSliceToTlbStack`) so the
   first load goes through `StackFrameOfUnknown` inference instead of raw bits.
