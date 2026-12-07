@@ -78,8 +78,10 @@ Not used in current work; neither basic nor tuning.
   (see [problems/tlb-raw-fallback.md](problems/tlb-raw-fallback.md)), not as a way to specify the input format.
 - `--no-tlb-checks`: checker commands always run with TL-B parsing checks off anyway.
 
-The CLI always sets `quietMode = true`: an exception inside one step kills only that state instead of
-the whole analysis. Exceptions are still logged, so look for them in the log.
+The CLI always sets `quietMode = true`: an internal TSA error (a Kotlin exception thrown by the engine while
+interpreting an instruction or resolving a test) kills only that state instead of the whole analysis.
+This is not about TVM exceptions of the contract (`THROW`, cell underflow, ...): those are normal execution
+results. Internal errors are still logged (`Exception is thrown during ...`), so look for them in the log.
 
 ## Outputs
 
