@@ -33,6 +33,9 @@ Rules for `agents/`:
 
 - Keep only lasting knowledge about TSA — no notes about one-off operations, specific runs or numbers from them.
 - Describe what exists in the code on the current branch; when a change lands, update the matching file.
+- If during work you find that something in `agents/` is outdated or wrong (does not match the code or
+  the observed behavior), tell the user what is wrong and what you propose to change, and ask for
+  confirmation before editing the file. Do not silently work around it.
 - Every file must be reachable from this file by links. Refer to other files with markdown links
   (`[name](relative/path.md)`), not with plain paths; a new file in `agents/problems/` gets a row in
   the table of `agents/diagnosing.md`.
