@@ -1,0 +1,9 @@
+#include "../../imports/stdlib.fc";
+#include "../../imports/tsa_functions.fc";
+
+;; no on_out_message handler: message identifiers must be recorded anyway
+
+() main() impure {
+    tsa_send_internal_message(1, 0);
+    throw(500);
+}

@@ -75,6 +75,11 @@ class CheckersTest {
         const val SCHEME = "/checkers/on-out-message-counter-test/communication-scheme.json"
     }
 
+    private object MsgIdsWithoutOnOutMessageTestData {
+        const val CHECKER = "/checkers/msg-ids-without-on-out-message/checker.fc"
+        const val SENDER = "/checkers/msg-ids-without-on-out-message/sender.fc"
+    }
+
     private object BodyAsRefTest {
         const val CHECKER = "/checkers/body-as-ref-test/checker.fc"
         const val SENDER = "/checkers/body-as-ref-test/sender.fc"
@@ -372,6 +377,34 @@ class CheckersTest {
         propertiesFound(
             tests,
             listOf { test -> test.exitCode() == 500 },
+        )
+    }
+
+    @Test
+    fun `message identifiers are recorded without on_out_message`() {
+        val checkerContract = extractCheckerContractFromResource(MsgIdsWithoutOnOutMessageTestData.CHECKER)
+        val senderContract = extractFuncContractFromResource(MsgIdsWithoutOnOutMessageTestData.SENDER)
+        val options =
+            TvmOptions(
+                turnOnTLBParsingChecks = false,
+                enableOutMessageAnalysis = true,
+                stopOnFirstError = false,
+            )
+        val tests =
+            analyzeInterContract(
+                listOf(checkerContract, senderContract),
+                startContractId = 0,
+                methodId = TvmContext.RECEIVE_INTERNAL_ID,
+                options = options,
+            )
+
+        propertiesFound(
+            tests,
+            listOf { test -> test.exitCode() == 500 },
+        )
+        checkInvariants(
+            tests,
+            listOf { test -> test.exitCode() != 500 || test.messageIdentifierMapping.size == 2 },
         )
     }
 

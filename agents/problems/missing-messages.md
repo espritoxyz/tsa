@@ -20,22 +20,20 @@ the contract's code allows.
   receiver, sender` and calls `on_out_message`. A checker can take all six arguments
   (`int msg_id, int counter, cell msg_full, slice msg_body, int receiver_contract_id, int sender_contract_id`)
   or only the top four.
-- `TvmState.messageIdentifierMapping` (hash → identifier) is filled **only when `on_out_message`
-  really is called** for that message. It is exported as `msgIds` in SARIF (`SarifReport.kt`) for both
+- `TvmState.messageIdentifierMapping` (hash → identifier) is filled in `registerActionPhaseEffect` for every
+  message dispatched by a successful action phase, whether or not the checker has `on_out_message`. It is exported as `msgIds` in SARIF (`SarifReport.kt`) for both
   `TvmSymbolicTestFull` and `TvmSymbolicTestShort`.
 
 ### When `msgIds` is empty although sends happened
 
-- The checker has no `on_out_message` handler: `callCheckerMethodIfExists` returns
-  `WAS_NOT_CALLED` before the mapping is updated. The action phase itself still runs normally
-  (actions are parsed, fees charged, messages queued for other contracts); only the IDs are not recorded.
+- The action phase failed (the IDs are recorded only after it succeeds).
 - The action phase is skipped:
   - `--disable-out-message-analysis` (checker commands);
   - `TvmOptions.enableOutMessageAnalysis = false`, which is the default for the plain `func`/`fift`/`boc`/`tact` analyses;
   - the compute phase ended with an exception;
   - there was no committed state.
 - In each of these cases the sends still execute (`SENDRAWMSG with id` is logged), but no message
-  reaches the checker.
+  reaches the checker and no ID is recorded.
 
 ## Symptoms
 

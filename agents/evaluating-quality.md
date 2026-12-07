@@ -49,11 +49,9 @@ Red flags:
 - A message-ID set expected for some branch never appears (compare per branch, not only the total count).
 - Many results are prefixes of one another: early checker executions without the later sends. This is normal
   in small numbers; if only prefixes exist, the later part of the path was not reached.
-- Empty `msgIds` everywhere although the contract sends messages. `msgIds` records only the messages for which
-  the checker's `on_out_message` was called. It is empty when the checker has no `on_out_message` handler
-  (the action phase still runs: messages are parsed, fees charged, messages delivered to other contracts —
-  only the IDs are not recorded) and when the action phase is skipped (`--disable-out-message-analysis`).
-  See `agents/problems/missing-messages.md`.
+- Empty `msgIds` everywhere although the contract sends messages. `msgIds` records the messages dispatched by a
+  successful action phase, so it is empty when the action phase is skipped (`--disable-out-message-analysis`)
+  or fails. See `agents/problems/missing-messages.md`.
 
 ## 2. Solver health
 
