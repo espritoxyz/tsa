@@ -39,9 +39,27 @@ Legacy commands, not used in current work: `func`, `fift`, `boc`, `tact` (error 
 The mapping is in `createTvmOptions` (`tsa-cli/src/main/kotlin/org/ton/common/AnalysisUtils.kt`).
 `TvmOptions` is in `tsa-core/src/main/kotlin/org/usvm/machine/TvmOptions.kt`.
 
+### Basic options
+
+These describe the task itself. Set them as the task requires.
+
 | CLI option | `TvmOptions` | Notes |
 |---|---|---|
 | `--timeout <s>` | `timeout` | Default: no timeout. |
+| `--stop-when-exit-codes-found <code>` | `ExploreExitCodesStopStrategy` + `interestingExitCodes` | Stops when all codes are found and drops states with other exit codes in postprocessing. |
+| `--continue-on-contract-exception` | `stopOnFirstError = false` | |
+| `--analyze-bounced-messages` | `analyzeBouncedMessaged` | |
+| `--covered-instructions-list <file>` | — | Writes covered instructions (hash+offset). |
+| `-t <tlb.json>` | input TL-B | TL-B scheme of the inputs. |
+
+### Tuning options
+
+Keep the defaults. Change these only when the evaluation of a run
+([evaluating-quality.md](evaluating-quality.md)) found a concrete defect that the option addresses,
+or when the user asks. Do not read the linked `problems/` files unless such a defect is in front of you.
+
+| CLI option | `TvmOptions` | Notes |
+|---|---|---|
 | `--solver-timeout <s>` | `solverTimeout` | Default 1 s. Do not raise it to hide UNKNOWN; see [problems/solver-unknown.md](problems/solver-unknown.md). |
 | `--iteration-limit <n>` / `--no-iteration-limit` | `loopIterationLimit` | Default 2. Counts only loop iterations where the state forked. See [problems/loop-limit-drops.md](problems/loop-limit-drops.md). |
 | `--max-recursion-depth <n>` / `--no-recursion-depth-limit` | `maxRecursionDepth` | Default 2. |
@@ -51,12 +69,8 @@ The mapping is in `createTvmOptions` (`tsa-cli/src/main/kotlin/org/ton/common/An
 | `--strict-dfs-path-selector` | `pathSelectionStrategy = DFS_STRICT` | Default is `DFS_BASED` (seed-based, not plain DFS). See [problems/path-selection-and-stopping.md](problems/path-selection-and-stopping.md). |
 | `--analyze-low-priority-states` | `ignoreLowPriorityStates = false` | By default states with `SemanticPriority.LOW` (e.g. `addr_none` branches of address loads) are dropped. |
 | `--short-resolve` | `shortResolve` | Faster; tests lack input, coverage and events. |
-| `--stop-when-exit-codes-found <code>` | `ExploreExitCodesStopStrategy` + `interestingExitCodes` | Stops when all codes are found and drops states with other exit codes in postprocessing. |
-| `--continue-on-contract-exception` | `stopOnFirstError = false` | |
-| `--analyze-bounced-messages` | `analyzeBouncedMessaged` | |
-| `--covered-instructions-list <file>` | — | Writes covered instructions (hash+offset). |
 | `--save-trace-path <file> --save-trace-exit-code <c>` / `--follow-trace <file>` | `followTrace` | Save the trace of one test, then re-explore only that trace. Useful to reproduce one path cheaply. |
-| `--no-tlb-checks`, `-t <tlb.json>` | `turnOnTLBParsingChecks`, input TL-B | Checker commands always run with TL-B parsing checks off. |
+| `--no-tlb-checks` | `turnOnTLBParsingChecks` | Checker commands always run with TL-B parsing checks off. |
 
 The CLI always sets `quietMode = true`: an exception inside one step kills only that state instead of
 the whole analysis. Exceptions are still logged, so look for them in the log.
