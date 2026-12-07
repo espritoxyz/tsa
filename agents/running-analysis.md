@@ -76,7 +76,8 @@ Not used in current work; neither basic nor tuning.
 
 - `-t <tlb.json>`: TL-B scheme of the inputs. Inside the engine TL-B is used as an optimization of cell memory
   (see [problems/tlb-raw-fallback.md](problems/tlb-raw-fallback.md)), not as a way to specify the input format.
-- `--no-tlb-checks`: checker commands always run with TL-B parsing checks off anyway.
+- `--no-tlb-checks`: turns off TL-B parsing checks, i.e. reporting reads that contradict the TL-B scheme as
+  `TvmStructuralError` (a soft failure, not a TVM exception). Checker commands always run with these checks off anyway.
 
 The CLI always sets `quietMode = true`: an internal TSA error (a Kotlin exception thrown by the engine while
 interpreting an instruction or resolving a test) kills only that state instead of the whole analysis.
