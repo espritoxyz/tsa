@@ -11,6 +11,8 @@ cause of solver UNKNOWN.
 
 - Debug log contains `Fallback to raw <kind>` (`int load`, `coins read`, `bit array load`, `address load`,
   `little-endian int load`, `maybe bit load`).
+- Debug log contains `No TL-B structure for builder ...` or `No TL-B structure for appended builder ...`:
+  a cell built by the contract has no TL-B, so reads from it will be raw.
 - Solver UNKNOWN, slow forks or native memory growth right after loads from message bodies, `c4`
   or dictionary values.
 - Tests resolved with `collectTlbMemoryStats = true` report `debugInfo.tlbMemoryMisses > 0`.
@@ -74,6 +76,12 @@ cause of solver UNKNOWN.
   (concrete data → constant), `storeSliceTlbLabelInBuilder` (a slice → `TlbAddressByRef` if it is
   an address, otherwise `TlbBitArrayByRef(sliceLength)`). `builderToCell` copies the builder
   structure into the new cell; `makeCellToSlice` creates the slice's initial stack.
+  A builder has a structure only if it was created with one (`allocEmptyBuilderWithTlb`, `NEWC`) and every
+  store on the way kept it; a store that does not support TL-B leaves the result builder without a structure.
+  Then the cell is created without TL-B and every later read from it is raw. The debug log shows
+  `No TL-B structure for builder ...: cell ... is created without TL-B` (only for non-concrete data) or
+  `No TL-B structure for appended builder ...` (`STB`). Find the store that lost the structure between `NEWC`
+  and `ENDC`.
 - **Transactions/actions** use no-fork wrappers in `state/TransactionUtils.kt`:
   `makeCellToSliceTlbNoFork`, `sliceLoadIntTlbNoForkAndNoRegister`, `sliceLoadAddrTlbNoFork`,
   `sliceLoadGramsTlbNoFork`.
