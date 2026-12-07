@@ -47,6 +47,8 @@ Red flags:
 
 - An exit code or checker property that the source can produce is missing.
 - A message-ID set expected for some branch never appears (compare per branch, not only the total count).
+- With debug logs: a message ID that was executed (`SENDRAWMSG with id`) but is absent from all results
+  (see [problems/missing-messages.md](problems/missing-messages.md)).
 - Many results are prefixes of one another: early checker executions without the later sends. This is normal
   in small numbers; if only prefixes exist, the later part of the path was not reached.
 - Empty `msgIds` everywhere although the contract sends messages. `msgIds` records the messages dispatched by a

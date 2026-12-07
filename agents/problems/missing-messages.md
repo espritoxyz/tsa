@@ -40,6 +40,22 @@ the contract's code allows.
 - Expected `on_out_message` exit codes or checker findings are absent.
 - SARIF results have only a prefix of the expected message-ID set (fewer sends than the branch should do).
 - One `SENDRAWMSG` location shows up under several different hashes.
+- A message ID was executed during the analysis (`SENDRAWMSG with id <n>` in the debug log),
+  but no reported execution has it in `msgIds`.
+
+## Executed IDs that never reach the results
+
+A frequent problem, but visible only with debug logs. Look for it when a particularly thorough analysis is
+required or when debug logs are available anyway; do not rerun with debug logging just for this.
+
+```bash
+grep -ao 'SENDRAWMSG with id -\?[0-9]*' LOG | awk '{print $4}' | sort -u > executed.txt
+jq -r '.runs[0].results[].properties.msgIds | keys[]' SARIF | sort -u > reported.txt
+comm -23 executed.txt reported.txt   # executed, never reported
+```
+
+Each such ID means the send site was reached, but every path through it was lost later. Find where with
+the checklist below, starting from item 2.
 
 ## Checklist: where was the expected send lost?
 
