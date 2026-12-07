@@ -14,7 +14,7 @@ analysis silently loses coverage. Treat every UNKNOWN as a bug to explain.
 - Solver checks that take exactly `--solver-timeout` (default 1 s, `TvmOptions.solverTimeout`).
 - Fewer results than expected, branches that never appear, states dying in postprocessing
   ([postprocess-drops.md](postprocess-drops.md)), loop states dropped
-  ([loop-limit-drops.md](loop-limit-drops.md)).
+  ([loop-and-recursion-limits.md](loop-and-recursion-limits.md)).
 - Native memory growth or a JVM stuck in a solver call: see [native-memory-oom.md](native-memory-oom.md).
 
 ## Rule: do not raise the timeout first

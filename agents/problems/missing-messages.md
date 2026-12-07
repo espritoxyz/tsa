@@ -47,7 +47,7 @@ Work through the list in order and stop at the first item that explains the loss
 
 1. **Was the send executed?** With debug logging, grep `SENDRAWMSG with id`. If it is absent, the branch with
    the send was not reached. Go to [path-selection-and-stopping.md](path-selection-and-stopping.md),
-   [loop-limit-drops.md](loop-limit-drops.md) or [solver-unknown.md](solver-unknown.md).
+   [loop-and-recursion-limits.md](loop-and-recursion-limits.md) or [solver-unknown.md](solver-unknown.md).
 2. **Did the state survive the compute phase?** In the `StateHistoryGraph` dump (see
    [../debugging-tools.md](../debugging-tools.md)), follow the state that sent. A `-> Dead by ... (inst THROW...)` after the
    send means the compute phase failed. Then:

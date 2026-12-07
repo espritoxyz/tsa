@@ -50,8 +50,8 @@ These describe the task itself. Set them as the task requires.
 | `--continue-on-contract-exception` | `stopOnFirstError = false` | Changes the semantics of the whole run; see below. |
 | `--analyze-bounced-messages` | `analyzeBouncedMessaged` | Input messages may be bounced; see below. |
 | `--add-timeout-if-not-satiated` | `addTimeoutIfNotSatiated` | Extends the timeout while uncovered instructions remain. Needs `--timeout`; incompatible with `--opcode`. |
-| `--iteration-limit <n>` / `--no-iteration-limit` | `loopIterationLimit` | Default 2. Counts only loop iterations where the state forked. See [problems/loop-limit-drops.md](problems/loop-limit-drops.md). |
-| `--max-recursion-depth <n>` / `--no-recursion-depth-limit` | `maxRecursionDepth` | Default 2. |
+| `--iteration-limit <n>` / `--no-iteration-limit` | `loopIterationLimit` | Default 2. Counts only loop iterations where the state forked. See [problems/loop-and-recursion-limits.md](problems/loop-and-recursion-limits.md). |
+| `--max-recursion-depth <n>` / `--no-recursion-depth-limit` | `maxRecursionDepth` | Default 2. See [problems/loop-and-recursion-limits.md](problems/loop-and-recursion-limits.md). |
 
 ### `--continue-on-contract-exception`
 

@@ -24,7 +24,7 @@ states, never reaches a branch you expect, or crashes inside a path selector.
 3. Look at where hung states stand (`getPathPretty` in `StateHistoryGraph`). If they are at the
    branch you need, the problem is the scheduling or the stop, not the solver or the interpreter.
 4. If the branch is never created at all, this file is the wrong place: see
-   [solver-unknown.md](solver-unknown.md), [loop-limit-drops.md](loop-limit-drops.md),
+   [solver-unknown.md](solver-unknown.md), [loop-and-recursion-limits.md](loop-and-recursion-limits.md),
    [missing-messages.md](missing-messages.md).
 
 ## How the path selector is built
@@ -47,7 +47,7 @@ outside in:
     `TvmInterpreter.step` resets `semanticPriority` to `NORMAL` at the start of each step, so the
     priority only affects where the forked state is queued.
 - Level 1: `LoopLimiterPs` with `loopIterationLimit - 1`. It is skipped when level 2 is already an
-  `IterativeDeepeningPs`. See [loop-limit-drops.md](loop-limit-drops.md).
+  `IterativeDeepeningPs`. See [loop-and-recursion-limits.md](loop-and-recursion-limits.md).
 - Level 2: `TvmOutOpcodePathSelector` when `groupByOutOpcodes` is set
   (`--group-states-by-out-messages`). States are grouped by the set of `MsgIdentifier` hashes in
   `c5IdentifierList` (`getStateKey`). `peek()` picks a **random** group, with `Random(0)`.
@@ -107,7 +107,7 @@ before anything else, but only if `canExtendTime` (`addTimeoutIfNotSatiated`) is
 | Wanted branch differs only by data, not by instruction, so no extension | `TvmUncoveredInstSeedStrategy.addStateIfNewInst` |
 | Seed rarely changes inside a deep subtree | `TvmRandomTreeSeedStrategy.shouldGetNewSeed`, `DEFAULT_SHAKE_AFTER_DEATHS` |
 | Needed states are LOW priority and dropped by the CLI | `TvmSemanticPriorityPathSelector.add`, `--analyze-low-priority-states` |
-| States dropped by loop limit before they could be scheduled | [loop-limit-drops.md](loop-limit-drops.md) |
+| States dropped by loop limit before they could be scheduled | [loop-and-recursion-limits.md](loop-and-recursion-limits.md) |
 
 ## Fix approaches
 

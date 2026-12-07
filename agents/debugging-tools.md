@@ -13,7 +13,8 @@ Line format: `HH:mm:ss.SSS |L| <Logger> - <message>` (`L` = `D/I/W/E`).
 |---|---|---|
 | `Started: TvmMachine.run(...)` / `Finished (in N sec): TvmMachine.run(...)` | `MachineKt` (USVM) | One machine run (one method or one checker analysis). The `Started` line names the top path selector. |
 | `Stop reasons: ...` | `MachineKt` | Printed only when the run stopped with states still in the path selector (timeout, step limit, exit codes found). |
-| `Drop state <id> \| iteration limit exceeded <n> at ...` | `MachineKt` (`LoopLimiterPs`) | State dropped by `--iteration-limit`. See [problems/loop-limit-drops.md](problems/loop-limit-drops.md). |
+| `Drop state <id> \| iteration limit exceeded <n> at ...` | `MachineKt` (`LoopLimiterPs`) | State dropped by `--iteration-limit`. See [problems/loop-and-recursion-limits.md](problems/loop-and-recursion-limits.md). |
+| `Maximum recursion depth of method <id> is reached, dropping the state` | `TvmInterpreter` (warn) | State dropped by `--max-recursion-depth`. Same file. |
 | `Forked with status: SAT/UNSAT/UNKNOWN`, `Forked with assumptions with status: ...` | `TvmComponents` (`LoggingSolver`) | Every solver check. UNKNOWN = timeout or solver gave up. See [problems/solver-unknown.md](problems/solver-unknown.md). |
 | `Switched to int solver` / `Switched to bv solver` | `Bv2IntSolverWrapper` | Which backend got the query: Z3 on int-blasted formulas, or Yices on bit-vectors. See [problems/int-blasting.md](problems/int-blasting.md). |
 | `UNKNOWN result, retrying with random_seed=...` | `Bv2IntSolverWrapper` | Z3 returned UNKNOWN on an int-blasted query and is retried. |

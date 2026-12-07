@@ -133,9 +133,9 @@ Red flags:
 
 - `Stop reasons` present: the path selector was not empty, the run was cut by the timeout (or another strategy).
   Check which branches were still alive.
-- No meaningful path got past a loop the property depends on. Drops by the iteration limit themselves are normal
-  (`--iteration-limit`, default 2 forking iterations); see [problems/loop-limit-drops.md](problems/loop-limit-drops.md).
-- Drops by the recursion depth (`--max-recursion-depth`).
+- No meaningful path got past a loop or a recursion the property depends on. Drops by the iteration limit and
+  by the recursion depth themselves are normal (`--iteration-limit`, `--max-recursion-depth`, both default 2);
+  see [problems/loop-and-recursion-limits.md](problems/loop-and-recursion-limits.md).
 - Low-priority states (for example `addr_none` from `LDMSGADDR`) are dropped silently by default;
   `--analyze-low-priority-states` explores them last. Nothing in the log shows the drop.
 - Interpretation or resolve exceptions: the CLI runs in quiet mode, so a TSA bug kills the state instead of failing the run.
