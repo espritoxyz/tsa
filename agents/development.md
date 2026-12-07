@@ -9,10 +9,6 @@
 - `tact` (`yarn global add @tact-lang/compiler`) for Tact tests and the `tact` CLI command.
 - The CI image is `explyt/tsa-env` (see `.github/workflows/build-and-run-tests.yml` for the version).
   Use it when the local toolchain differs.
-- The TVM instruction spec `cp0.json` comes from the `tvm-opcodes` artifact of `ton-disassembler`
-  (`Versions.tvmDisasm`, fetched from jitpack). `tsa-core/build.gradle.kts` also copies
-  `tvm-spec/cp0.json` from the repo root into resources if it exists; that directory is a leftover
-  of an old submodule and is normally absent.
 
 ## Build
 
