@@ -101,8 +101,6 @@ Red flags:
 
 What to look at:
 
-- Error-detection commands (`func`, `fift`, `boc`, `tact`) log `Coverage: ..., transitive coverage: ..., main method coverage: ...`
-  per method and put the transitive coverage into the SARIF run property `coverage`.
 - `--covered-instructions-list <file>` writes the covered instructions (`<cellHash> <offset>`) of the reported
   tests. It is empty with `--short-resolve`.
 - The `opcodes` command lists the top-level opcodes of a contract; compare them with the opcodes reached.
@@ -112,8 +110,6 @@ Red flags:
 
 - Instructions of a handler that should be reachable are not covered.
 - An opcode from the source is not reached at all.
-- Coverage counts only reported executions; successful executions are not reported by the error-detection modes,
-  so low coverage there can be expected (review).
 
 ## 5. Exploration completeness
 
@@ -169,7 +165,6 @@ How to check:
 
 - Reproduce the reported inputs: `usedParameters`, `rootContractInitialC4`, `additionalInputs` from SARIF, or
   the files written by `-e`/`--exported-inputs` (checker commands; one folder per execution with c4 and message bodies).
-- For FunC projects, `test-gen` generates tests for the sandbox that can be run to confirm the behaviour (requires node).
 - Check the path against the source: the opcode, the sender, the checks passed on the way.
 
 Red flags:

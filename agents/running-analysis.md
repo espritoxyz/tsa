@@ -7,28 +7,32 @@ Commands are defined in `tsa-cli/src/main/kotlin/org/ton/commands/`, options in
 
 ## Commands
 
+In practice only three commands are used:
+
 | Command | Use it for |
 |---|---|
-| `func -i <file.fc> --fift-std <dir>` | Error detection in FunC sources (compiled with `func`/`fift`). |
-| `fift -i <file.fif> --fift-std <dir>` | Error detection in Fift assembler. |
-| `boc -i <file.boc>` | Error detection in compiled code. |
-| `tact` | Error detection in a Tact project (needs `tact`). |
-| `custom-checker --checker <checker.fc> -c <type> <path> ...` | Checking a property with a checker contract written in FunC (see `docs/modes/custom-checkers/`). |
-| `custom-checker-compiled --checker <checker.boc> -c <contract.boc> ...` | Same with precompiled BoC checker and contracts. |
-| `inter-contract -c ... -s <scheme.json> -r <root> -m <method>` | Inter-contract analysis driven by a communication scheme, no checker. |
-| `opcodes -i <file.boc> -o <out.txt> [-t <sec>]` | Listing the top-level opcodes a contract accepts (see [debugging-tools.md](debugging-tools.md)). |
-| `test-gen -p <sandbox project> -c ...` | Generating TypeScript sandbox tests. |
+| `custom-checker --checker <checker.fc> -c <type> <path> ...` | Checking a property with a checker contract written in FunC; analyzed contracts given as `-c func\|fift\|boc\|tact ...`. |
+| `custom-checker-compiled --checker <checker.boc> -c <contract.boc> ...` | Same with a precompiled BoC checker and BoC contracts. |
+| `opcodes -i <file.boc> -o <out.txt> [-t <sec>] [-v]` | Listing the top-level opcodes a contract accepts, to choose `--opcode` values and check coverage (see [debugging-tools.md](debugging-tools.md)). |
 
-- `--fift-std` must point to a directory with `Asm.fif` and `Fift.fif`
+Checker commands:
+
+- The checker is contract 0 and starts at `recv_internal`; it sends inputs to the analyzed contracts and
+  asserts properties (`docs/modes/custom-checkers/`). Checker API (`tsa_*` functions, `on_out_message`,
+  assumption scope): `docs/reference/checker-functions.md`.
+- `-c` is repeated for each analyzed contract. `-d/-b/-a` set data (`.boc`), balance and address per analyzed
+  contract in `-c` order (`-` = unconstrained). `--checker-data` sets the checker's own c4.
+- `--opcode <n>` (repeatable) divides analysis time between the given opcodes of input 0.
+- `-s <scheme.json>` adds an inter-contract communication scheme (`docs/reference/inter-contract.md`).
+- `--disable-out-message-analysis` skips the action phase (incompatible with `-s`); `on_out_message` is not called.
+- `-e <dir>` exports concrete inputs of each result (see Outputs). `-v` turns on debug logs.
+- `--fift-std <dir>` (FunC checker only) must point to a directory with `Asm.fif` and `Fift.fif`
   (the repo has one in `tsa-test/src/test/resources/fiftstdlib`).
-- Error-detection commands analyze `recv_internal`/`recv_external` by default;
-  `--method <id>` or `--analyze-all-methods` change the target.
-- Checker commands: the checker is contract 0 and starts at `recv_internal`. `-d/-b/-a` set data,
-  balance and address per analyzed contract in `-c` order (`-` = unconstrained). `--opcode` divides
-  analysis time between the given opcodes of input 0. `-s` adds an inter-contract scheme.
-  `--disable-out-message-analysis` skips the action phase (incompatible with `-s`).
-- Checker API (`tsa_*` functions, `on_out_message`, assumption scope): `docs/reference/checker-functions.md`.
-  Inter-contract schemes: `docs/reference/inter-contract.md`. Stopping: `docs/reference/stopping.md`.
+- Stopping strategies: `docs/reference/stopping.md`.
+
+Legacy commands, not used in current work: `func`, `fift`, `boc`, `tact` (error detection without a checker),
+`inter-contract` (scheme-driven analysis without a checker), `test-gen`. Use them only when asked;
+`<command> --help` describes them.
 
 ## Analysis options → `TvmOptions`
 
@@ -69,7 +73,7 @@ the whole analysis. Exceptions are still logged, so look for them in the log.
   - `properties.msgIds`: map from the integer message ID to its `MsgIdentifier` (call stack + counter)
     for the messages sent on this path;
   - `properties.authAnalysis`.
-- `runs[0].properties.coverage`: transitive coverage per method.
+- `runs[0].properties.coverage`: transitive coverage per method (legacy error-detection commands only).
 - Checker commands with `-e <dir>` export concrete inputs per result:
   `<dir>/execution_<i>/{c4_<contract>,msgBody_<input>,fetched_<id>}/` with `cell.boc`, `boc-hex.txt`,
   `box-base64.txt`, `cell-text.txt`, `cell-types.yaml`. The directory is wiped first.
