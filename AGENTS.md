@@ -18,6 +18,7 @@ The `agents/` directory holds the detailed knowledge. Read only the files your t
 | Task | Read |
 |---|---|
 | Build, test, lint, add a test | `agents/development.md` |
+| Implement a feature (new instruction, new TVM behavior) | `agents/implementing-features.md` |
 | Run an analysis with the CLI | `agents/running-analysis.md` |
 | Decide whether an analysis run is good enough | `agents/evaluating-quality.md` |
 | A run is bad: find out why | `agents/diagnosing.md` |
