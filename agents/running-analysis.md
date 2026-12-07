@@ -70,9 +70,13 @@ or when the user asks. Do not read the linked `problems/` files unless such a de
 | `--short-resolve` | `shortResolve` | Faster; tests lack input, coverage and events. |
 | `--save-trace-path <file> --save-trace-exit-code <c>` / `--follow-trace <file>` | `followTrace` | Save the trace of one test, then re-explore only that trace. Useful to reproduce one path cheaply. |
 
-Legacy: `-t <tlb.json>` (TL-B scheme of the inputs) and `--no-tlb-checks` (checker commands always run with
-TL-B parsing checks off anyway). Inside the engine TL-B is used as an optimization of cell memory
-(see [problems/tlb-raw-fallback.md](problems/tlb-raw-fallback.md)), not as a way to specify the input format.
+### Legacy options
+
+Not used in current work; neither basic nor tuning.
+
+- `-t <tlb.json>`: TL-B scheme of the inputs. Inside the engine TL-B is used as an optimization of cell memory
+  (see [problems/tlb-raw-fallback.md](problems/tlb-raw-fallback.md)), not as a way to specify the input format.
+- `--no-tlb-checks`: checker commands always run with TL-B parsing checks off anyway.
 
 The CLI always sets `quietMode = true`: an exception inside one step kills only that state instead of
 the whole analysis. Exceptions are still logged, so look for them in the log.
