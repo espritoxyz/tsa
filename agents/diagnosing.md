@@ -5,9 +5,11 @@ then open the linked file. How to read logs and state graphs is in [debugging-to
 
 ## General rule
 
-Fix the cause, not the limit. Raising `--timeout`, `--solver-timeout`, `--iteration-limit`, `-Xmx`
+Fix the cause, not the limit. Raising `--timeout`, `--solver-timeout`, `-Xmx`
 or switching off a check hides the problem and makes every other run slower.
 A limit is the right fix only when the analysis is correct and simply needs more of it, and you can show that.
+`--iteration-limit` is the usual exception: it bounds the analysis by design, and raising it is the normal fix
+when meaningful paths are cut (see [problems/loop-limit-drops.md](problems/loop-limit-drops.md)).
 
 ## Triage order
 
@@ -42,7 +44,7 @@ A limit is the right fix only when the analysis is correct and simply needs more
 | `Fallback to raw <kind>`, `tlbMemoryMisses > 0` | TL-B label lost or not assigned for this slice | [problems/tlb-raw-fallback.md](problems/tlb-raw-fallback.md) |
 | RSS grows far above `-Xmx`, OOM kill, one solver check never returns | Native solver memory on a heavy query; solver hang in assert or check | [problems/native-memory-oom.md](problems/native-memory-oom.md) |
 | `Stop reasons` present, expected branches alive at the stop, timeout reached | Exploration order, seed strategy, time extension | [problems/path-selection-and-stopping.md](problems/path-selection-and-stopping.md) |
-| `Drop state <id> \| iteration limit exceeded` | Fork points registered where nothing really forked, or a loop over input data | [problems/loop-limit-drops.md](problems/loop-limit-drops.md) |
+| `Drop state <id> \| iteration limit exceeded` and the code after a loop is not reached | Loop over symbolic data needs more iterations (drops alone are normal) | [problems/loop-limit-drops.md](problems/loop-limit-drops.md) |
 | `Dead` on `inst postprocess`, `Cannot assert ... constraints`, hash transformer messages | Postprocessing constraints (hashes, fixation, addresses) unsatisfiable or UNKNOWN | [problems/postprocess-drops.md](problems/postprocess-drops.md) |
 | An expected exit code or message-ID set is absent, `msgIds` split or empty | Message identity, action-phase parsing, checker pruning, dropped low-priority states | [problems/missing-messages.md](problems/missing-messages.md) |
 | `Exception is thrown during the interpretation of ...` | TSA bug in an instruction handler; the state is dropped in quiet mode | Fix the handler; reproduce with a test |
