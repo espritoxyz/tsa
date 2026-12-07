@@ -2560,6 +2560,22 @@ class TvmInterpreter(
             return
         }
 
+        val (length1, length2) =
+            scope.calcOnState {
+                getSliceRemainingBitsCount(slice1) to getSliceRemainingBitsCount(slice2)
+            }
+        if ((length1 is KBitVecValue<*>) != (length2 is KBitVecValue<*>)) {
+            // Different lengths already prove inequality, without materializing either cell's data.
+            scope.fork(
+                length1 eq length2,
+                falseStateIsExceptional = false,
+                blockOnFalseState = {
+                    stack.addInt(falseExpr.toBv257Bool())
+                    newStmt(stmt.nextStmt())
+                },
+            ) ?: return
+        }
+
         val constraint =
             scope.slicesDataBitsAreEqual(slice1, slice2)
                 ?: return

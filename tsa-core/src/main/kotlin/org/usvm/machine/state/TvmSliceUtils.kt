@@ -17,6 +17,7 @@ import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.USort
+import org.usvm.api.makeSymbolicPrimitive
 import org.usvm.api.readField
 import org.usvm.api.writeField
 import org.usvm.isAllocated
@@ -687,9 +688,8 @@ fun sliceLoadGramsTlb(
                     sliceMoveDataPtr(newSlice, bits = 4)
                 }
 
-                val extendedLength = mkBvShiftLeftExpr(length, shift = threeSizeExpr)
                 val grams =
-                    slicePreloadInt(newSlice, extendedLength, isSigned = false, quietBlock)
+                    slicePreloadCoinsValue(newSlice, length, quietBlock)
                         ?: return@makeSliceTypeLoad
 
                 logRawFallback("coins read", grams)
@@ -705,6 +705,69 @@ fun sliceLoadGramsTlb(
 
         doWithGrams(grams)
     }
+}
+
+private const val MAX_COINS_LENGTH_BYTES = 15
+
+/**
+ * Reads the value of a `Coins` field (`VarUInteger 16`) whose byte length [lengthBytes] (0..15)
+ * has already been read from [slice] (the data pointer must point to the value).
+ *
+ * The data is not read with the symbolic size `lengthBytes * 8`, as this would give shifts by symbolic amounts,
+ * which make the constraints hard and are not int-blastable.
+ * Instead, the result is an ITE over all possible lengths, so that every shift has a concrete amount.
+ */
+fun TvmStepScopeManager.slicePreloadCoinsValue(
+    slice: UHeapRef,
+    lengthBytes: UExpr<TvmSizeSort>,
+    quietBlock: (TvmState.() -> Unit)? = null,
+): UExpr<TvmInt257Sort>? {
+    val cell = calcOnState { memory.readField(slice, sliceCellField, ctx.addressSort) }
+    val dataPosition = calcOnState { fieldManagers.cellDataLengthFieldManager.readSliceDataPos(this, slice) }
+
+    val readingEnd =
+        with(ctx) {
+            mkBvAddExpr(dataPosition, mkBvShiftLeftExpr(lengthBytes, shift = threeSizeExpr))
+        }
+    calcOnState {
+        ctx.checkCellDataUnderflow(this@slicePreloadCoinsValue, cell, minSize = readingEnd, quietBlock = quietBlock)
+    } ?: return null
+
+    // the same logic as in [slicePreloadDataBits]
+    val tlbData = calcOnState { tryLoadTlbTail(slice) }
+    val (offset, cellData) =
+        if (tlbData != null) {
+            ctx.zeroSizeExpr to tlbData
+        } else {
+            val cellDataFieldManager = calcOnState { fieldManagers.cellDataFieldManager }
+            val data =
+                cellDataFieldManager.readCellData(this, cell)
+                    ?: return null
+            dataPosition to data
+        }
+
+    val valueIte =
+        with(ctx) {
+            (MAX_COINS_LENGTH_BYTES downTo 1).fold(zeroValue as UExpr<TvmInt257Sort>) { acc, bytes ->
+                val sizeBits = mkSizeExpr(bytes * 8)
+                val shiftedData =
+                    preloadDataBitsFromCellWithoutChecks(cell, offset, sizeBits, givenCellData = cellData)
+                        ?: return null
+                val value = extractIntFromShiftedData(shiftedData, sizeBits, isSigned = false)
+
+                mkIte(lengthBytes eq mkSizeExpr(bytes), value, acc)
+            }
+        }
+    if (valueIte is KInterpretedValue) {
+        return valueIte
+    }
+
+    // Keep the variable-length decoding decision tree in one constraint. Reusing valueIte directly
+    // in every arithmetic operation duplicates the 15 alternatives in each downstream term.
+    // A fresh value is equivalent because the equality below is asserted on the current path.
+    val value: UExpr<TvmInt257Sort> = calcOnState { makeSymbolicPrimitive(ctx.int257sort) }
+    this.assert(with(ctx) { value eq valueIte }) ?: return null
+    return value
 }
 
 fun TvmStepScopeManager.slicePreloadRef(
@@ -1462,35 +1525,25 @@ fun TvmStepScopeManager.slicesDataBitsAreEqual(
                 getSliceRemainingBitsCount(slice2)
             }
 
-        val dataPosition1 =
-            calcOnState {
-                fieldManagers.cellDataLengthFieldManager.readSliceDataPos(this, slice1)
-            }
-        val cell1 =
-            calcOnState {
-                memory.readField(slice1, sliceCellField, addressSort)
-            }
-        val data1 =
-            preloadDataBitsFromCellWithoutChecks(cell1, dataPosition1, dataLeft1)
-                ?: return null
+        val sameLength = dataLeft1 eq dataLeft2
+        if (sameLength.isFalse) return falseExpr
 
-        val dataPosition2 =
-            calcOnState {
-                fieldManagers.cellDataLengthFieldManager.readSliceDataPos(this, slice2)
-            }
-        val cell2 =
-            calcOnState {
-                memory.readField(slice2, sliceCellField, addressSort)
-            }
-        val data2 =
-            preloadDataBitsFromCellWithoutChecks(cell2, dataPosition2, dataLeft2)
-                ?: return null
+        // Under the length guard, either concrete length is valid for both reads.
+        val fixedLength = dataLeft1.intValueOrNull ?: dataLeft2.intValueOrNull
+        if (fixedLength == 0) return sameLength
+        if (fixedLength != null && fixedLength in 1..MAX_DATA_LENGTH) {
+            val data1 = slicePreloadDataBitsWithoutChecks(slice1, fixedLength) ?: return null
+            val data2 = slicePreloadDataBitsWithoutChecks(slice2, fixedLength) ?: return null
+            return mkAnd(sameLength, data1 eq data2)
+        }
 
+        val data1 = slicePreloadDataBitsWithoutChecks(slice1, dataLeft1) ?: return null
+        val data2 = slicePreloadDataBitsWithoutChecks(slice2, dataLeft2) ?: return null
         val shift = mkBvSubExpr(mkSizeExpr(MAX_DATA_LENGTH), dataLeft1).zeroExtendToSort(cellDataSort)
         val shiftedData1 = mkBvShiftLeftExpr(data1, shift)
         val shiftedData2 = mkBvShiftLeftExpr(data2, shift)
 
-        return mkAnd(dataLeft1 eq dataLeft2, shiftedData1 eq shiftedData2)
+        return mkAnd(sameLength, shiftedData1 eq shiftedData2)
     }
 
 fun TvmStepScopeManager.builderToCell(builder: UConcreteHeapRef): UConcreteHeapRef =

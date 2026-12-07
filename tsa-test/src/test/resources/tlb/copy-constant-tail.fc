@@ -1,0 +1,15 @@
+#include "../imports/stdlib.fc";
+
+() recv_internal() impure {
+    int prefix = now() & 255;
+    slice source = begin_cell()
+        .store_uint(prefix, 8)
+        .store_uint(18, 32)
+        .store_uint(52, 32)
+        .end_cell().begin_parse();
+    source~load_uint(8);
+    slice copied = begin_cell().store_slice(source).end_cell().begin_parse();
+    throw_unless(400, copied.slice_bits() == 64);
+    throw_unless(401, copied.preload_uint(32) == 18);
+    throw(500);
+}

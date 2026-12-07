@@ -442,7 +442,7 @@ class TvmHashConstraintsResolver(
 
 fun <Sort : KBvSort> KNonRecursiveTransformerBase.transformDefault(expr: TvmSignedDivision<Sort>): KExpr<Sort> =
     transformExprAfterTransformed(expr, expr.lhs, expr.rhs) { newLhs, newRhs ->
-        ctx.tctx().mkTvmSignedDiv(newLhs, newRhs)
+        ctx.tctx().mkTvmSignedDiv(newLhs, newRhs, expr.rounding)
     }
 
 fun <Sort : KBvSort> KNonRecursiveTransformerBase.transformDefault(expr: TvmMultiplication<Sort>): KExpr<Sort> =

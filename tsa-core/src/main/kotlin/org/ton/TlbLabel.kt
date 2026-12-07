@@ -68,6 +68,8 @@ sealed class TlbIntegerLabel :
         val ctx: TvmContext,
         val variants: List<Pair<UBoolExpr, Int>>,
         val other: Int,
+        /** Whether the guards are guaranteed to be mutually exclusive. */
+        val guardsAreDisjoint: Boolean = false,
     ) : BitSize {
         override val upperBoundConstraintIsNeeded: Boolean
             get() = false
@@ -245,6 +247,7 @@ data object TlbCoinsLabel : TlbResolvedBuiltinLabel, TlbCompositeLabel("Coins") 
                                 ctx,
                                 variants = variants.drop(1),
                                 other = 0,
+                                guardsAreDisjoint = true,
                             )
                         },
                         typeArgIds = listOf(coinPrefixId),

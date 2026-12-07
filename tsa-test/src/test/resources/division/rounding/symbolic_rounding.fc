@@ -1,0 +1,43 @@
+#include "../../imports/stdlib.fc";
+
+;; Divisions with every rounding on symbolic operands, including negative divisors.
+;; Each exit code is reachable only if the rounding is modeled as in TVM.
+;; Every branch computes a single division, so that the solver queries stay small.
+() recv_internal(int my_balance, int msg_value, cell in_msg_full, slice in_msg_body) impure {
+    int op = in_msg_body~load_uint(8);
+    int x = in_msg_body~load_int(16);
+    int y = in_msg_body~load_int(16);
+    int z = in_msg_body~load_int(16);
+    if (y == 0) {
+        return ();
+    }
+
+    if (op == 1) {
+        throw_if(101, (y < 0) & (x / y == -4));
+    }
+    if (op == 2) {
+        throw_if(102, (y < 0) & (x % y == -1));
+    }
+    if (op == 3) {
+        throw_if(103, (y < 0) & ((x ^/ y) == -3));
+    }
+    if (op == 4) {
+        throw_if(104, (y < 0) & ((x ~/ y) == 2));
+    }
+    if (op == 5) {
+        throw_if(105, (x < 0) & (y > 0) & (x / y == -3));
+    }
+    if (op == 6) {
+        throw_if(106, (x < 0) & (y > 0) & ((x ^/ y) == -2));
+    }
+    if (op == 7) {
+        throw_if(107, (y < 0) & (z != 1) & (muldiv(x, z, y) == -4));
+    }
+    if (op == 8) {
+        throw_if(108, (y < 0) & (z != 1) & (muldivc(x, z, y) == -3));
+    }
+    if (op == 9) {
+        throw_if(109, (y < 0) & (z != 1) & (muldivr(x, z, y) == 2));
+    }
+    throw(110);
+}

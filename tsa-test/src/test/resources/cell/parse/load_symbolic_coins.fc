@@ -1,0 +1,52 @@
+#include "../../imports/stdlib.fc";
+
+;; Coins are read from a cell built with `store_uint` of symbolic values.
+;; The TL-B structure of such a cell does not match the coins read, so the value is read from the raw cell data.
+() recv_internal(int my_balance, int msg_value, cell in_msg_full, slice in_msg_body) impure {
+    int len = in_msg_body~load_uint(4);
+    int data = in_msg_body~load_uint(120);
+
+    slice s = begin_cell()
+        .store_uint(len, 4)
+        .store_uint(data, 120)
+        .store_uint(0x5A, 8)
+        .end_cell()
+        .begin_parse();
+
+    int coins = s~load_coins();
+    int next = s~load_uint(8);  ;; the bits right after the coins value
+
+    ;; must be unreachable: a wrong value or a wrong position after the read
+    if ((len == 2) & (coins > 0xFFFF)) {
+        throw(1999);
+    }
+    if ((len == 1) & (coins != (data >> 112))) {
+        throw(1998);
+    }
+    if ((len == 1) & (next != ((data >> 104) & 0xFF))) {
+        throw(1997);
+    }
+    if ((len == 15) & (next != 0x5A)) {
+        throw(1996);
+    }
+
+    if (coins == 0) {
+        throw(1000);
+    }
+    if ((len == 1) & (coins == 0x12)) {
+        throw(1001);
+    }
+    if ((len == 3) & (coins == 0xABCDEF)) {
+        throw(1003);
+    }
+    if ((len == 8) & (coins == 0x0102030405060708)) {
+        throw(1008);
+    }
+    if ((len == 15) & (coins == (1 << 112) + 5)) {
+        throw(1015);
+    }
+    if ((coins * 3) / 7 == 1000) {
+        throw(1100);  ;; arithmetic on the read value
+    }
+    throw(1200);
+}
