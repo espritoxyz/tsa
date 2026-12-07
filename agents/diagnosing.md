@@ -48,7 +48,7 @@ and raising them is the normal fix when meaningful paths are cut (see [problems/
 | `Dead` on `inst postprocess`, `Cannot assert ... constraints`, hash transformer messages | Postprocessing constraints (hashes, fixation, addresses) unsatisfiable or UNKNOWN | [problems/postprocess-drops.md](problems/postprocess-drops.md) |
 | An expected exit code or message-ID set is absent, `msgIds` split or empty | Message identity, action-phase parsing, checker pruning, dropped low-priority states | [problems/missing-messages.md](problems/missing-messages.md) |
 | `Exception is thrown during the interpretation of ...` | TSA bug in an instruction handler; the state is dropped in quiet mode | Fix the handler; reproduce with a test |
-| Result with an impossible input | Missing constraint (TL-B, address, signature) or checker too weak | [problems/tlb-raw-fallback.md](problems/tlb-raw-fallback.md), checker source |
+| Result with an impossible input | The checker does not constrain the input (sender, message layout, address, signature) | Checker source: add `tsa_assert` on the input |
 
 ## Things that look like problems but are not
 

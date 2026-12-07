@@ -171,8 +171,9 @@ How to check:
 
 Red flags:
 
-- An execution that violates a check in the source (signature, sender, balance), or uses an impossible input
-  (wrong TL-B layout, address of the wrong length).
+- An execution that violates a check in the source (signature, sender, balance).
+- An execution with an input the real system cannot produce (wrong message layout, address of the wrong length):
+  the checker does not constrain this input.
 - `Resolving contradicting state!` errors or inputs that do not decode.
 - A checker property fires only on inputs the checker did not constrain (the checker is too weak, not the contract).
 
