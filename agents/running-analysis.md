@@ -49,7 +49,6 @@ These describe the task itself. Set them as the task requires.
 | `--stop-when-exit-codes-found <code>` | `ExploreExitCodesStopStrategy` + `interestingExitCodes` | Stops when all codes are found and drops states with other exit codes in postprocessing. |
 | `--continue-on-contract-exception` | `stopOnFirstError = false` | Changes the semantics of the whole run; see below. |
 | `--analyze-bounced-messages` | `analyzeBouncedMessaged` | Input messages may be bounced; see below. |
-| `--covered-instructions-list <file>` | — | Writes covered instructions (hash+offset). |
 | `--add-timeout-if-not-satiated` | `addTimeoutIfNotSatiated` | Extends the timeout while uncovered instructions remain. Needs `--timeout`; incompatible with `--opcode`. |
 | `--iteration-limit <n>` / `--no-iteration-limit` | `loopIterationLimit` | Default 2. Counts only loop iterations where the state forked. See [problems/loop-limit-drops.md](problems/loop-limit-drops.md). |
 | `--max-recursion-depth <n>` / `--no-recursion-depth-limit` | `maxRecursionDepth` | Default 2. |
@@ -113,6 +112,7 @@ or when the user asks. Do not read the linked `problems/` files unless such a de
 | `--strict-dfs-path-selector` | `pathSelectionStrategy = DFS_STRICT` | Default is `DFS_BASED` (seed-based, not plain DFS). See [problems/path-selection-and-stopping.md](problems/path-selection-and-stopping.md). |
 | `--analyze-low-priority-states` | `ignoreLowPriorityStates = false` | By default states with `SemanticPriority.LOW` (e.g. `addr_none` branches of address loads) are dropped. |
 | `--short-resolve` | `shortResolve` | Faster; tests lack input, coverage and events. |
+| `--covered-instructions-list <file>` | — | Writes covered instructions (hash+offset) of the reported tests. Empty with `--short-resolve`. |
 | `--save-trace-path <file> --save-trace-exit-code <c>` / `--follow-trace <file>` | `followTrace` | Save the trace of one test, then re-explore only that trace. Useful to reproduce one path cheaply. |
 
 ### Legacy options
