@@ -47,12 +47,57 @@ These describe the task itself. Set them as the task requires.
 |---|---|---|
 | `--timeout <s>` | `timeout` | Default: no timeout. |
 | `--stop-when-exit-codes-found <code>` | `ExploreExitCodesStopStrategy` + `interestingExitCodes` | Stops when all codes are found and drops states with other exit codes in postprocessing. |
-| `--continue-on-contract-exception` | `stopOnFirstError = false` | |
-| `--analyze-bounced-messages` | `analyzeBouncedMessaged` | |
+| `--continue-on-contract-exception` | `stopOnFirstError = false` | Changes the semantics of the whole run; see below. |
+| `--analyze-bounced-messages` | `analyzeBouncedMessaged` | Input messages may be bounced; see below. |
 | `--covered-instructions-list <file>` | — | Writes covered instructions (hash+offset). |
 | `--add-timeout-if-not-satiated` | `addTimeoutIfNotSatiated` | Extends the timeout while uncovered instructions remain. Needs `--timeout`; incompatible with `--opcode`. |
 | `--iteration-limit <n>` / `--no-iteration-limit` | `loopIterationLimit` | Default 2. Counts only loop iterations where the state forked. See [problems/loop-limit-drops.md](problems/loop-limit-drops.md). |
 | `--max-recursion-depth <n>` / `--no-recursion-depth-limit` | `maxRecursionDepth` | Default 2. |
+
+### `--continue-on-contract-exception`
+
+Decides what happens when the compute phase of an **analyzed** contract (not the checker) ends with a TVM exception.
+The logic is in `TvmArtificialInstInterpreter` (`chooseFailure`, `visitOnComputeExitPhase`, `addBounceMessageIfNeeded`).
+
+Default (`stopOnFirstError = true`):
+
+- The first exception in any analyzed contract ends the whole execution. The state terminates with that
+  exception as its result and is reported in SARIF with the contract's exit code.
+- Nothing after the transaction happens: no bounce message to the sender, no further messages from the queue,
+  and the checker does not get control back, so its later assertions never run on this path.
+- `on_compute_phase_exit` (method id 69471 in `TsaCheckerFunctions.kt`) is called only for successful compute phases.
+
+With `--continue-on-contract-exception` (`stopOnFirstError = false`):
+
+- The exception ends only the current transaction, as in TON. The state stays non-exceptional,
+  a bounce is sent back to the sender if the incoming message was bounceable, the message queue continues,
+  and the checker gets control back.
+- `on_compute_phase_exit` is called for failed compute phases as well.
+- An exception in the checker itself still ends the execution.
+- The final result of a state is the result of the last executed contract, so an exception in the middle
+  of a chain is not visible in the result; the checker has to observe it (handlers) and assert on it.
+
+Pitfalls:
+
+- Without the flag, SARIF results with exit codes of analyzed contracts are ordinary contract exceptions,
+  not property violations. Distinguish them from checker exits before reporting a finding.
+- Without the flag, any property that involves what happens after a failure (bounce handling, refunds,
+  a later message in a multi-contract scenario) is unreachable: those paths are cut at the exception.
+  Use the flag for inter-contract and multi-step checkers.
+- Inside an assumption scope (`tsa_forbid_failures`) exceptional paths are dropped at the throw in both modes.
+
+### `--analyze-bounced-messages`
+
+Controls the `bounced` flag of **input** internal messages: the initial message and the messages the checker
+sends with `tsa_call` (`RecvInternalInput`). It does not affect bounces produced inside the analysis by failed
+contracts; those depend on `--continue-on-contract-exception`.
+
+- Default: the flag is concrete 0. Code under `if (flags & 1)` (bounce handlers) is never reached from inputs.
+- With the flag: the bounced bit is symbolic, and a bounced input gets a body `0xffffffff` + up to 256 symbolic bits.
+  Bounce handlers become reachable, and every path also exists in a bounced variant.
+- Pitfall: with the flag, constrain the bounced bit in the checker where a bounced input is not intended
+  (`tsa_assert_not(flags & 1)` on `in_msg_full`, as in `docs/modes/custom-checkers/inter-contract-communication-checker.md`);
+  otherwise results can come from inputs that are bounced messages, which the sender could not forge.
 
 ### Tuning options
 
