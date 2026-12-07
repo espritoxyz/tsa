@@ -27,7 +27,8 @@ the contract's code allows.
 ### When `msgIds` is empty although sends happened
 
 - The checker has no `on_out_message` handler: `callCheckerMethodIfExists` returns
-  `WAS_NOT_CALLED` before the mapping is updated.
+  `WAS_NOT_CALLED` before the mapping is updated. The action phase itself still runs normally
+  (actions are parsed, fees charged, messages queued for other contracts); only the IDs are not recorded.
 - The action phase is skipped:
   - `--disable-out-message-analysis` (checker commands);
   - `TvmOptions.enableOutMessageAnalysis = false`, which is the default for the plain `func`/`fift`/`boc`/`tact` analyses;
