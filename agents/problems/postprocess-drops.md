@@ -1,0 +1,116 @@
+# States die in postprocessing
+
+A state that finished execution is not a result yet. It reaches the artificial instruction
+`TsaArtificialPostprocessInst` (mnemonic `postprocess`), and `TvmInterpreter.postProcessState`
+turns it into zero or more final states. Everything that is hard to solve symbolically — hashes,
+signatures, forward fees, cell depth, random addresses — is fixed here against a concrete model.
+Any failure in this phase silently drops the state.
+
+## Symptoms
+
+- An expected execution (exit code, message set) is missing although the path was reached.
+- In the `StateHistoryGraph` dump (debug log, printed in `onMachineStopped`) the state has a
+  `-> Dead by (...) (inst postprocess)` edge and no children.
+- The final `States: N` count is much lower than the number of states that reached `postprocess`.
+
+## How to confirm
+
+Enable debug logging and look at the lines between the state's `Executing: postprocess` and its
+death. Messages in `TvmPostProcessor.postProcessState` (`tsa-core/.../interpreter/TvmPostProcessor.kt`):
+
+| Log line | Meaning |
+|---|---|
+| `Death in hashEqualityTransformer` | the hash-equality rewrite killed the state (UNSAT while building cell equality) |
+| `Contradicting constraints after hashEqualityTransformer` | rewritten constraints are trivially false |
+| `Cannot get model after hashEqualityTransformer (solver result: ...)` | new constraints UNSAT or UNKNOWN |
+| `Changing state after solving constraints from hashEqualityTransformer` | constraints were rewritten; postprocess restarts on a clone |
+| `Cannot assert random address constraints` / `public key` / `signature` / `structural constraints` | the corresponding fixation failed |
+
+Deferred-symbol fixation (`postprocessDeferredEvalSymbols`) returns null without a dedicated
+message; the solver line right before the death tells the status.
+
+Timing heuristic: with `LoggingSolver` (enabled in debug) every check prints
+`Forked with status: SAT|UNSAT|UNKNOWN`. If the gap between `Changing state ...` (or the last
+fixation step) and the next status line is about the solver timeout (`--solver-timeout`,
+default 1 s), the state died on UNKNOWN — a solver problem, see [solver-unknown.md](solver-unknown.md). A fast
+`UNSAT` means a real contradiction: usually a fixed value that is inconsistent with the rest of
+the constraints.
+
+Important: `TvmStepScopeManager.assert` and `checkSat` return null for both UNSAT and UNKNOWN,
+and every postprocess step treats null as death. UNKNOWN is never kept as "maybe".
+
+## Flow and where to look
+
+1. `TvmInterpreter.postProcessState`: filters uninteresting exit codes, runs
+   `manualStateProcessor.postProcessBeforePartialConcretization` (a custom processor may return
+   an empty list on purpose, e.g. the opcode extractor), then `TvmPostProcessor.postProcessState`
+   for each state, then `postProcessAfterPartialConcretization`. If the state uses address
+   randomization or functional-independence assertions, `processAddressRandomization` /
+   `processFunctionalIndependenceAssertion` re-run postprocessing on a clone of the pre-postprocess
+   state with refs fixed by `setModelsFromDescendantStateAndFixateRefs`.
+2. `TvmPostProcessor.postProcessState`:
+   - `TvmHashConstraintsResolver.generateNewPathConstraints()` (`state/hash/TvmHashContraintsResolver.kt`)
+     rewrites `hash(a) == hash(b)` into cell equality (`HashEqualityTransformer.tryRewriteHashEquality`)
+     and `TsaAccountId` equalities. If constraints changed, it checks them (reusing the current
+     model if it still holds), clones the state and recurses.
+   - random address constraints, public keys, then `postprocessDeferredEvalSymbols`, signatures,
+     structural constraints, auth values.
+3. Deferred evaluation symbols (`interpreter/DeferredEvaluationSymbol.kt`): `HashSymbol`,
+   `DepthSymbol`, `Sha256Symbol`, `FwdFeeSymbol`, `CDataSizeSymbol`. They are split into layers by
+   dependency (`splitIntoLayers`); each layer is fixed from the current model with
+   `createFixationConstraint` (e.g. `fixateValueAndHash`: fix the cell to its model value and the
+   hash to the concrete hash of that value) and asserted. If fixing one symbol changes what
+   another symbol may be, the assertion becomes UNSAT.
+4. `TvmTestStateResolver` checks that the model satisfies the path constraints and throws
+   `Resolving contradicting state!` otherwise. Seeing it means postprocessing produced a state whose
+   model and constraints disagree — a bug in a fixation step, not a solver issue.
+
+## Fix approaches
+
+- **UNKNOWN in postprocess**: make the query solvable (int-blasting, simplifications, no raw
+  TL-B reads) instead of raising the timeout. Check what new constraints the hash rewrite added:
+  a raw TL-B read inside `makeCellToSliceTlbNoFork`/`slicesDataBitsAreEqual` makes the equality
+  heavy (see [tlb-raw-fallback.md](tlb-raw-fallback.md)).
+- **UNSAT after fixation**: find which symbols are fixed independently but are related (two hashes
+  of equal cells, a hash and a forward fee over the same body). Express the relation before
+  fixation — rewrite it into constraints on cells in `HashEqualityTransformer` or fix dependent
+  values in one layer — rather than relaxing the fixation.
+- **A new kind of deferred value**: add a `DeferredEvaluationSymbol` with correct dependent refs,
+  so `splitIntoLayers` orders it after the cells it depends on.
+
+## Related: UNKNOWN while asserting input constraints
+
+`ReceiverInput.assertArgConstraints` (`state/input/ReceiverInput.kt`) asserts message constraints
+when the full input message is constructed. On UNSAT it calls `error("Cannot assert recv_internal
+constraints")`, on UNKNOWN `error("Unknown result while asserting recv_internal constraints")`,
+so a solver UNKNOWN here becomes an `IllegalStateException`, not a quiet branch drop. It is caught
+only inside an interpreter step with `TvmOptions.quietMode = true`, where it is logged as
+`Exception is thrown during the interpretation of ... dropping the state.`; otherwise the analysis
+fails.
+
+## Verification
+
+- `org.ton.examples.hash.HashEqualityTest`, `HashCalculationTest`, `org.ton.examples.cell.NestedPostprocessTest`.
+- Tests that use signatures, forward fees, cell depth or address randomization
+  (`signature`, `fees`, `intercontract`, `checkers` packages).
+- On the target: the state now ends with `Terminated` instead of `Dead` at `postprocess`.
+
+## Known limitations and failed approaches
+
+- **`hash(cellA) == hash(cellB)` for two input cells with symbolic refs count.**
+  `tryRewriteHashEquality` rewrites only when one side is a fully concrete cell
+  (`extractFullCellIfItIsConcrete`) or one side has a concrete refs count
+  (`transformToCellEqualityWhenOneRefsLengthIsConcrete`). Otherwise the equality stays on hash
+  symbols, and postprocessing fixes each `HashSymbol` independently from the model: the two cells
+  get different concrete values, the hashes differ, and the state dies as UNSAT.
+  Attempts inside postprocessing that failed:
+  1. Recursive rewriting of child cells — `StackOverflowError`.
+  2. Rewriting into cell equality only — the address-randomization pass
+     (`processAddressRandomization` → `setModelsFromDescendantStateAndFixateRefs`) then hit
+     `Resolving contradicting state!`.
+  3. Asserting both cell equality and hash equality — endless re-rewrites and
+     `StackOverflowError` in the recursive `postProcessState`.
+  4. Tracking already rewritten pairs in a guard set — the hashes were still fixed independently.
+  Untried ideas: rewrite the hash equality into cell equality during execution (at the comparison
+  instruction) instead of in postprocessing; or, in postprocessing, fix the second cell as a copy
+  of the first before fixing hashes.

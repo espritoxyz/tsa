@@ -191,6 +191,7 @@ import org.usvm.machine.state.dictRemoveKey
 import org.usvm.machine.state.dictValueRegion
 import org.usvm.machine.state.generateSymbolicSlice
 import org.usvm.machine.state.getSliceRemainingBitsCount
+import org.usvm.machine.state.logRawFallback
 import org.usvm.machine.state.newStmt
 import org.usvm.machine.state.nextStmt
 import org.usvm.machine.state.sliceCopy
@@ -1509,6 +1510,7 @@ class TvmDictOperationInterpreter(
                     val maybeConstructorTypeBit =
                         slicePreloadDataBits(slice, bits = 1)
                             ?: return@makeSliceTypeLoad
+                    logRawFallback("maybe bit load", maybeConstructorTypeBit)
                     calcOnState { ctx.mkEq(maybeConstructorTypeBit, ctx.mkBv(value = 1, sizeBits = 1u)) }
                 }
 

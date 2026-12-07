@@ -14,3 +14,5 @@ buildSrc/.gradle
 *.blkstate
 
 .explyt
+.neo
+.veai

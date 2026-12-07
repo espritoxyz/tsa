@@ -140,6 +140,7 @@ import org.usvm.machine.state.doSwap
 import org.usvm.machine.state.getSliceRemainingBitsCount
 import org.usvm.machine.state.getSliceRemainingRefsCount
 import org.usvm.machine.state.lastStmt
+import org.usvm.machine.state.logRawFallback
 import org.usvm.machine.state.mockCellDepth
 import org.usvm.machine.state.newStmt
 import org.usvm.machine.state.nextStmt
@@ -1335,6 +1336,7 @@ class TvmCellInterpreter(
                 val result =
                     valueFromTlb?.expr ?: let {
                         slicePreloadInt(slice, sizeBits.extractToSizeSort(), isSigned)
+                            ?.also { logRawFallback("int load", it) }
                             ?: return@makeSliceTypeLoad
                     }
 
@@ -1381,6 +1383,7 @@ class TvmCellInterpreter(
             // TODO: process value from TL-B (or not?). For now, we didn't encounter TL-B for little-endian
 
             val value = slicePreloadDataBits(slice, sizeBits) ?: return@makeSliceTypeLoad
+            logRawFallback("little-endian int load", value)
 
             val bytes =
                 List(sizeBytes) { byteIdx ->
@@ -1443,6 +1446,7 @@ class TvmCellInterpreter(
             val result =
                 valueFromTlb?.expr ?: let {
                     val bits = slicePreloadDataBits(slice, sizeBits) ?: return@makeSliceTypeLoad
+                    logRawFallback("bit array load", bits)
                     val cell = calcOnState { allocEmptyCell() }
 
                     builderStoreDataBits(cell, cell, bits, mkSizeExpr(bits.sort.sizeBits.toInt()))
@@ -1506,6 +1510,7 @@ class TvmCellInterpreter(
                                     sizeBits.extractToSizeSort(),
                                     quietBlock = quietBlock,
                                 ) ?: return@makeSliceTypeLoad
+                            logRawFallback("bit array load", bits)
 
                             val cell = calcOnState { allocEmptyCell() }
                             builderStoreDataBits(cell, cell, bits, sizeBits.extractToSizeSort())

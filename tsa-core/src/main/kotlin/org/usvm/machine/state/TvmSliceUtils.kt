@@ -632,6 +632,19 @@ fun TvmStepScopeManager.slicePreloadAddrLengthWithoutSetException(
         }
     }
 
+/**
+ * Logs a load that TL-B memory could not serve and that was read as raw cell bits.
+ * Concrete values are not logged: raw reads of constant data are harmless.
+ */
+fun logRawFallback(
+    readKind: String,
+    value: UExpr<*>,
+) {
+    if (value !is KInterpretedValue) {
+        logger.debug { "Fallback to raw $readKind" }
+    }
+}
+
 fun sliceLoadGramsTlb(
     scope: TvmStepScopeManager,
     oldSlice: UHeapRef,
@@ -679,9 +692,7 @@ fun sliceLoadGramsTlb(
                     slicePreloadInt(newSlice, extendedLength, isSigned = false, quietBlock)
                         ?: return@makeSliceTypeLoad
 
-                if (grams !is KInterpretedValue) {
-                    logger.debug("Fallback to raw coins read")
-                }
+                logRawFallback("coins read", grams)
 
                 length to grams
             }
@@ -1519,9 +1530,7 @@ fun sliceLoadIntTlb(
                     slicePreloadDataBits(slice, sizeBits, quietBlock = quietBlock)
                         ?: return@makeSliceTypeLoad
 
-                if (value !is KInterpretedValue) {
-                    logger.debug("Fallback to raw int load")
-                }
+                logRawFallback("int load", value)
 
                 if (isSigned) {
                     value.signedExtendToInteger()
@@ -1559,6 +1568,7 @@ fun TvmStepScopeManager.sliceLoadBitArrayTlb(
         val readValue =
             valueFromTlb?.expr ?: let {
                 val bits = slicePreloadDataBits(slice, sizeBits) ?: return@makeSliceTypeLoad
+                logRawFallback("bit array load", bits)
                 val cell = calcOnState { allocEmptyCell() }
 
                 builderStoreDataBits(cell, cell, bits, sizeBits)
@@ -1616,6 +1626,7 @@ fun sliceLoadAddrTlb(
                                 slice,
                                 mustProcessAllAddressFormats = forkOnAddrNone,
                             ) ?: return@calcOnState
+                        logRawFallback("address load", addrLength)
                         sliceMoveDataPtr(updatedSlice, addrLength)
 
                         val addrSlice =

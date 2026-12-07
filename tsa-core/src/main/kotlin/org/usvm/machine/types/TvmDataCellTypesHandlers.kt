@@ -24,6 +24,7 @@ import org.usvm.api.readField
 import org.usvm.api.writeField
 import org.usvm.isAllocated
 import org.usvm.isTrue
+import org.usvm.logger
 import org.usvm.machine.TvmContext
 import org.usvm.machine.TvmContext.Companion.sliceCellField
 import org.usvm.machine.TvmContext.TvmCellDataSort
@@ -731,6 +732,8 @@ fun TvmState.appendTlbBuilder(
             ?: return
     val appendedTlbBuilder =
         dataCellInfoStorage.mapper.getTlbBuilder(appendedBuilder)
-            ?: return
+            ?: return logger.debug {
+                "No TL-B structure for appended builder $appendedBuilder: TL-B of builder $newBuilder is lost"
+            }
     dataCellInfoStorage.mapper.addTlbBuilder(newBuilder, oldTlbBuilder.append(appendedTlbBuilder))
 }
