@@ -38,4 +38,4 @@ Rules for `agents/`:
   confirmation before editing the file. Do not silently work around it.
 - Every file must be reachable from this file by links. Refer to other files with markdown links
   (`[name](relative/path.md)`), not with plain paths; a new file in `agents/problems/` gets a row in
-  the table of `agents/diagnosing.md`.
+  the table of [agents/diagnosing.md](agents/diagnosing.md).
