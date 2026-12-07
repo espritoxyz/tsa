@@ -54,8 +54,24 @@ jq -r '.runs[0].results[].properties.msgIds | keys[]' SARIF | sort -u > reported
 comm -23 executed.txt reported.txt   # executed, never reported
 ```
 
-Each such ID means the send site was reached, but every path through it was lost later. Find where with
-the checklist below, starting from item 2.
+Each such ID is usually a symptom that a state really went along this path and was then killed somewhere.
+Do not dismiss it: investigate why every state that sent it died.
+
+1. Find the states that sent the ID. Every step is logged as `State id: <id>` followed by `Executing: ...`,
+   so the sender is the last `State id:` before the `SENDRAWMSG with id <n>` line:
+
+   ```bash
+   awk -v id=<n> '/State id: /{s=$NF} index($0, "SENDRAWMSG with id " id){print s}' LOG | sort -u
+   ```
+
+2. In the `StateHistoryGraph` dump (see [../debugging-tools.md](../debugging-tools.md)), take these states and
+   all their descendants (follow `NewState(stateId=...)` edges): forks after the send carry the message too.
+3. For each of them, find how it ended: the `-> Dead by ... (inst ...)` edge gives the instruction where it was
+   killed; no terminal edge means it was alive at the stop. Read the log lines of that state just before
+   the death (the last `State id: <id>` blocks) for the reason.
+4. Map the place of death to a cause with the checklist below, starting from item 2.
+   A state that died while the same path should have survived is an engine or checker bug to fix,
+   not noise.
 
 ## Checklist: where was the expected send lost?
 
