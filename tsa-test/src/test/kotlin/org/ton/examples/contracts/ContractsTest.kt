@@ -71,11 +71,8 @@ class ContractsTest {
     @EnabledIfEnvironmentVariable(named = RUN_HARD_TESTS_VAR, matches = RUN_HARD_TESTS_REGEX)
     @Test
     fun testPumpersMaster() {
-        /**
-         * test generation here is disabled due to a bug connected to test data generations
-         * from cells of dict type.
-         * TODO: enable test generation when resolve the issue above is fixed
-         */
+        // Test generation is disabled: most generated tests run out of gas in the sandbox,
+        // because TSA does not model the gas limit (see agents/tech-debt.md, "Gas limit is not modeled").
         analyzeSpecificMethodBoc(pumpersPath, MethodId.ZERO, enableTestGeneration = false)
     }
 

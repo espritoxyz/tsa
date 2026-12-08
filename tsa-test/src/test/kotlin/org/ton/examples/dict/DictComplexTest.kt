@@ -121,6 +121,24 @@ class DictComplexTest {
     }
 
     @Test
+    fun testDictInMandatoryRef() {
+        val path = extractResource("/dict/dict-in-ref/dict_in_ref.fc")
+        val results = funcCompileAndAnalyzeAllMethods(path)
+        val tests = results.single()
+
+        propertiesFound(
+            tests,
+            listOf(
+                { test -> (test.result as? TvmTestFailure)?.exitCode == 99 },
+                { test -> (test.result as? TvmTestFailure)?.exitCode == 100 },
+                { test -> (test.result as? TvmTestFailure)?.exitCode == 101 },
+            ),
+        )
+
+        TvmTestExecutor.executeGeneratedTests(results, path, TsRenderer.ContractType.Func)
+    }
+
+    @Test
     fun testDictFixationInputRef() {
         val path = extractResource(dictFixationInputRef)
         // we check that we do not throw a runtime exception when we try to fixate the values of ite dict refs
