@@ -70,6 +70,18 @@ class HashEqualityTest {
     }
 
     @Test
+    fun `hash equality of dictionaries allocated with symbolic keys`() {
+        val tests =
+            funcCompileAndAnalyzeAllMethods(
+                extractResource("/hash/hash_eq_with_symbolic_allocated_dicts.fc"),
+                tvmOptions = tvmOptions,
+                methodWhiteList = setOf(TvmContext.RECEIVE_INTERNAL_ID),
+            ).single()
+
+        tests.assertPropertiesFound(hasExitCode(111), hasExitCode(112))
+    }
+
+    @Test
     fun `test hash equality builder cell`() {
         val tests =
             funcCompileAndAnalyzeAllMethods(

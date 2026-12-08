@@ -112,3 +112,10 @@ fails.
   Untried ideas: rewrite the hash equality into cell equality during execution (at the comparison
   instruction) instead of in postprocessing; or, in postprocessing, fix the second cell as a copy
   of the first before fixing hashes.
+- **Hash equality of dictionaries is rewritten only for dictionaries allocated during the analysis.**
+  `compareAllocatedDicts` compares two allocated dictionaries with the same concrete key length entry by entry:
+  the same set of keys and equal values (data bits and child cells; nested dictionaries recursively).
+  An input dictionary, a dictionary with input entries, or a value that cannot be compared
+  (symbolic refs count, non-allocated child cell) leaves the equality on hash symbols.
+  `extractFullCellIfItIsConcrete` returns `null` for dictionaries: their content is not in the cell data fields,
+  so treating them as data cells gives a wrong constant hash.
