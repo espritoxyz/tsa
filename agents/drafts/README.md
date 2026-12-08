@@ -11,3 +11,4 @@ Files here are not compiled or run: they are outside the Gradle source sets.
 | Folder | Tech-debt entry |
 |---|---|
 | [dictigetjmp/](dictigetjmp/README.md) | DICTIGETJMP is not supported |
+| [gas-limit/](gas-limit/README.md) | Gas limit is not modeled |
