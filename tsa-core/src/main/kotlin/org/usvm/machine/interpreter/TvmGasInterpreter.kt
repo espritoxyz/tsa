@@ -40,7 +40,7 @@ class TvmGasInterpreter(
             is TvmAppGasCommitInst -> {
                 scope.doWithState {
                     val registers = registersOfCurrentContract
-                    val commitedState = TvmCommitedState(registers.c4, registers.c5)
+                    val commitedState = TvmCommitedState(registers.c4, registers.c5, byCommitInstruction = true)
                     lastCommitedStateOfContracts = lastCommitedStateOfContracts.put(currentContract, commitedState)
                     newStmt(stmt.nextStmt())
                 }

@@ -316,9 +316,14 @@ class TvmState(
     }
 }
 
+/**
+ * @param byCommitInstruction `true` if the state was committed by the COMMIT instruction,
+ * `false` if it was committed implicitly by the successful end of the compute phase.
+ */
 data class TvmCommitedState(
     val c4: C4Register,
     val c5: C5Register,
+    val byCommitInstruction: Boolean = false,
 )
 
 /**

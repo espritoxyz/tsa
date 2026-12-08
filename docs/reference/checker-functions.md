@@ -35,6 +35,11 @@ Within the assumption scope, the assumption is that no failure happened.
 For example, when we perform a `load_int` instruction within the assuption scope, only the executions where the loading
 occured without any exception (like cell underflow) would be considered.
 
+The exception is a failure of an analyzed contract after a `COMMIT` in the compute phase of a received message.
+Such an execution changes the contract state (the committed data is saved and the committed messages are sent),
+so it is kept even within the assumption scope. In other words, the assumption scope drops only the failed executions
+that do not change the contract state.
+
 # Handlers
 
 **Handlers** are functions that are invoked in a callback-like manner in response to an event.

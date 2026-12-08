@@ -899,6 +899,10 @@ class TvmArtificialInstInterpreter(
     ): TvmResult.TvmTerminalResult? {
         val isExceptional = ctx.tvmOptions.stopOnFirstError && computePhaseResult.isExceptional()
         this.isExceptional = isExceptional
+        if (isExceptional && actionPhaseResult != null) {
+            // The compute phase failed after COMMIT, and the committed actions were processed in the action phase.
+            return actionPhaseResult.takeIf { it.isExceptional() } ?: computePhaseResult
+        }
         if (isExceptional ||
             receivedMessage == null ||
             isTsaChecker ||

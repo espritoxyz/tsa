@@ -147,14 +147,5 @@ Rebuild the CLI jar (`./gradlew :tsa-cli:shadowJar`) before rerunning. Remove th
     the assertion UNSAT, and the state dies in the action phase. Messages sent in the same transaction
     are lost with it.
   - Fix location: `TvmTransactionInterpreter.parseMessageInfo` / `parseAndPreprocessMessageAction`.
-- **Failures after `COMMIT` are dropped by `tsa_forbid_failures`.**
-  - `COMMIT` stores `c4`/`c5` in `lastCommitedStateOfContracts` (`TvmGasInterpreter`), and TON
-    performs the committed actions even when the compute phase later fails.
-  - Inside the assumption scope, however, the exceptional state is filtered at the throwing step
-    (`allowFailures` in `TvmInterpreter.step`, `TvmStepScopeManager.stepResult`), so those committed sends
-    never reach `on_out_message`.
-  - Fix location: the `allowFailures` computation in `TvmInterpreter.step` (allow failures of the
-    analyzed contract's compute phase after an explicit `COMMIT`). Document the change in
-    `docs/reference/checker-functions.md`.
 - `callstackCounter` is not rolled back. Two sends from the same callstack in one execution differ
   only by `timesCallStackWasSeen`, so their order matters for the ID.
