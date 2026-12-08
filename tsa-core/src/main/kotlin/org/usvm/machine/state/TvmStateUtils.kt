@@ -376,7 +376,9 @@ fun TvmState.assertType(
 
 fun TvmState.extractFullCellIfItIsConcrete(ref: UConcreteHeapRef): Cell? =
     with(ctx) {
-        if (!ref.isAllocated) {
+        // the data fields of other refs (e.g. allocated dictionaries) do not describe their content
+        val type = getPossibleTypes(ref).singleOrNull()
+        if (!ref.isAllocated || (type != TvmDataCellType && type != TvmBuilderType)) {
             return null
         }
 
