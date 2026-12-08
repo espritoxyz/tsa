@@ -31,18 +31,28 @@ under check (non-empty collections, the branches inside the body that matter, th
 
 ## Fix
 
-- If meaningful paths are cut, raise `--iteration-limit` or `--max-recursion-depth` to what the property needs.
-  Raise it only as far as needed: every extra level multiplies the number of paths.
-- If loop paths are cut even though the loop body should not fork (concrete loop bounds), the fork points are
-  probably spurious; see below.
+First find which fork made the dropped iterations count: the forks of the state between two
+`artificial_loop_entrance` of the loop in the debug log (instructions followed by `Forked with status`,
+`NewState` edges in the state graph).
+
+- **The fork is real** (both branches are feasible and differ in meaning: a symbolic loop condition, a branch
+  on input data inside the body). Then the drop is the limit doing its job. If meaningful paths are cut, raise
+  `--iteration-limit` or `--max-recursion-depth` (in a test: `TvmOptions.loopIterationLimit` /
+  `maxRecursionDepth`) to what the property needs. Raise it only as far as needed: every extra level multiplies
+  the number of paths.
+- **The fork point is spurious** (only one branch is feasible, or the branches do not differ in meaning, e.g.
+  internal variants of a TL-B load or of a dictionary operation). Then do not raise the limit: fix the engine so
+  that such a fork does not register a fork point (`TvmStepScopeManager`, see below), with a test where the loop
+  is passed with the default limit.
 
 ## Known limitations
 
-- An iteration counts if any fork point was registered in it. `TvmStepScopeManager.doWithConditions` registers
-  one when more than one condition is not syntactically `false`, before checking which branches are SAT;
-  so helpers that offer several TL-B variants or dict cases inside a loop can use up the budget even
-  when only one branch is feasible. `forkWithCheckerStatusKnowledge` also counts UNKNOWN branch conditions,
-  on purpose (see [solver-unknown.md](solver-unknown.md)).
+- An iteration counts if any fork point was registered in it (`TvmState.forkPoints`, checked by
+  `TvmLoopTracker`). `TvmStepScopeManager.doWithConditions` registers one only when more than one state
+  survives the fork, so helpers that offer several TL-B variants or dict cases do not use up the budget when only
+  one branch is feasible. But a fork with several feasible branches that are internal to TSA (several TL-B
+  variants of one load) still counts. `forkWithCheckerStatusKnowledge` counts UNKNOWN branch conditions, on
+  purpose (see [solver-unknown.md](solver-unknown.md)).
 - `TvmLoopTracker.isLoopIterationFork` always returns `true`: forks in calls nested inside the body count
   for the enclosing loop.
 - The recursion depth counts calls by method id regardless of forking, so concrete recursion deeper than the

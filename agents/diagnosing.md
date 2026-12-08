@@ -34,6 +34,25 @@ and raising them is the normal fix when meaningful paths are cut (see [problems/
 - Compare with the same run with one option changed (`--no-int-blasting`, `--analyze-low-priority-states`,
   `--no-iteration-limit`) to confirm which mechanism is involved; do not keep that option as the fix.
 
+## A path found by one TSA version but not by another
+
+When a result (an exit code, a message-ID set) is found by one version of TSA and missing in another
+(a regression after a change, or a difference between branches), first decide whether the path is still
+feasible in the new version or was killed:
+
+1. Run the version that finds the path with `--save-trace-path <file> --save-trace-exit-code <code>`.
+   In tests, build the file with `FollowTrace.save` from `TvmSymbolicTestFull.coveredInstructions` of the found
+   test, and pass `TvmOptions(followTrace = FollowTrace.load(file))` in the other version.
+2. Run the other version on the same input with `--follow-trace <file>`: it explores only the states that
+   follow the saved trace. The filter only chooses states; every limit and check of the engine still applies.
+3. If the path is found now, the new version can execute it, and the difference is in path selection:
+   the path was not chosen in time ([problems/path-selection-and-stopping.md](problems/path-selection-and-stopping.md)).
+4. If it is not found, the new version kills the path. Find where it dies: the last instruction of the state that
+   follows the trace in the debug log, and what killed it — `Drop state ... iteration limit exceeded` or
+   `Maximum recursion depth` ([problems/loop-and-recursion-limits.md](problems/loop-and-recursion-limits.md)),
+   an UNSAT/UNKNOWN fork, `Dead` at `postprocess`, an internal error. Then go to the matching row of the
+   table below.
+
 ## Symptom → cause → file
 
 | Symptom | Likely cause | Read |

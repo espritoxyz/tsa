@@ -30,8 +30,10 @@
 - Quick suite: `./gradlew test` (about 10 minutes).
 - Hard tests are annotated
   `@EnabledIfEnvironmentVariable(named = RUN_HARD_TESTS_VAR, matches = RUN_HARD_TESTS_REGEX)`
-  (`tsa-core/src/main/kotlin/org/ton/CommonTestUtils.kt`). Run everything with
-  `TSA_RUN_HARD_TESTS=1 ./gradlew test` (more than an hour).
+  (`tsa-core/src/main/kotlin/org/ton/CommonTestUtils.kt`). The full suite with hard tests
+  (`TSA_RUN_HARD_TESTS=1 ./gradlew test`) takes several hours: do not run it locally, CI runs it.
+  Locally run the tests of the changed area and the specific tests that failed on CI
+  (with `TSA_RUN_HARD_TESTS=1` if they are hard tests).
 - One class or method:
   - `./gradlew :tsa-test:test --tests "org.ton.examples.hash.HashEqualityTest" -q`
   - `./gradlew :tsa-test:test --tests "org.ton.examples.hash.HashEqualityTest.testHashEquality"`
