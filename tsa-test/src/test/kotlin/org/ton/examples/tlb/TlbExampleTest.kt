@@ -52,6 +52,17 @@ class TlbTest {
         )
     }
 
+    @Test
+    fun loadsFromInputDictValuesInLoop() {
+        val tests =
+            funcCompileAndAnalyzeAllMethods(
+                extractResource("/tlb/input-dict-value-ite.fc"),
+                tvmOptions = TvmOptions(quietMode = false, analyzeBouncedMessaged = false),
+            ).testSuites.single()
+
+        assertTrue(tests.toExitCodes().containsAll(listOf(200, 201)))
+    }
+
     private fun assertNoTlbMissesInAnalysis(path: String) {
         val resourcePath = extractResource(path)
         val symbolicResult =
