@@ -50,7 +50,8 @@ Go through these checks in order:
      multiplies the number of nonlinear terms;
    - long ITE chains over concrete values that could be collapsed;
    - raw `bvmul`/`bvsdiv`/`bvsmod` built directly instead of `mkTvmMul`/`mkTvmSignedDiv`/
-     `mkTvmSignedMod` (not recognized as hard, so the query is never int-blasted).
+     `mkTvmSignedMod`: they are not hard symbols, so without another hard symbol the query stays on
+     the BV solver.
 
 To see the query, temporarily dump the assertions in `Bv2IntSolverWrapper.check` (e.g. when a check
 takes longer than a threshold) and count node kinds: `bvmul`, `bvsdiv`, `ite`, `bvlshr`/`bvshl` with
@@ -63,9 +64,9 @@ non-constant amount, `zero_extend`. Remove the instrumentation before committing
   `blockOnUnknownTrueState` / `blockOnUnknownFalseState`.
 - `StackFrameOfUnknown.step`: UNKNOWN → TL-B default frame (raw reads later).
 - `TvmPostProcessor.postProcessState`: any non-SAT after hash transformation kills the state.
-- Places that assert constraints that must hold (e.g. `ReceiverInput`: `error("Cannot assert
-  recv_internal constraints")`) may throw on UNKNOWN instead of dropping the branch; if you see
-  such an exception, handle UNKNOWN there through `unknownBlock` instead of failing the run.
+- Places that assert constraints that must hold may throw on UNKNOWN instead of dropping the
+  branch; if you see such an exception, handle UNKNOWN there through `unknownBlock` instead of
+  failing the run (as `ReceiverInput.assertArgConstraints` does).
 
 ## Fix approaches
 

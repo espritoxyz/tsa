@@ -107,18 +107,3 @@ When logs are not enough, add debug code, rebuild the jar, reproduce, then remov
 - TL-B: log at `StackFrameOfUnknown.step` and at the raw fallbacks in `sliceLoadIntTlb` /
   `sliceLoadGramsTlb` (`TvmSliceUtils.kt`).
 - Prefer a small repro contract in `tsa-test` over instrumenting a long run; it becomes the regression test.
-
-## `opcodes` command
-
-`TvmOpcodeExtractor` (`tsa-core/src/main/kotlin/org/usvm/machine/TvmOpcodeExtractor.kt`) explores
-`recv_internal` with BFS (`BFS_BASED`, failures excluded) and reads the first 32 bits of the body.
-
-- It fixes a pseudo-random `randomOpcode`. While `opcode == randomOpcode` is satisfiable, the state
-  continues: the contract has not yet constrained the opcode.
-- When it becomes unsatisfiable (or UNKNOWN), `listPossibleOpcodes` enumerates up to 10 models of the
-  opcode, records them and stops the state.
-- At the end, states still compatible with `randomOpcode` contribute nothing specific: they are
-  fallback paths that accept any opcode.
-- If the output misses an opcode you see in the source, first check that the BoC matches the source
-  revision, then whether the constant is a nested payload tag rather than a top-level opcode
-  (compare as a 32-bit value).

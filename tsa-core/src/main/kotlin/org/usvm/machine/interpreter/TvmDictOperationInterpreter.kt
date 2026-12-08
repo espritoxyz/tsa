@@ -136,6 +136,7 @@ import org.ton.bytecode.TvmDictSetInst
 import org.ton.bytecode.TvmDictSpecialInst
 import org.ton.bytecode.TvmDictSubInst
 import org.ton.bytecode.TvmInst
+import org.ton.compositeLabelOfUnknown
 import org.usvm.UAddressSort
 import org.usvm.UBoolExpr
 import org.usvm.UBvSort
@@ -1752,6 +1753,8 @@ class TvmDictOperationInterpreter(
 
         assertDictValueDoesNotOverflow(scope, keyLength.asDictId(), oldValue)
             ?: return
+        assignTlbToInputDictValue(scope, oldValue)
+            ?: return
 
         val unwrappedOldValue =
             oldValue.takeIf { getOldValue }?.let {
@@ -1806,6 +1809,8 @@ class TvmDictOperationInterpreter(
         val oldValue = scope.calcOnState { dictGetValue(dictCellRef, dictId, key) }
 
         assertDictValueDoesNotOverflow(scope, dictId, oldValue)
+            ?: return
+        assignTlbToInputDictValue(scope, oldValue)
             ?: return
 
         scope.calcOnState {
@@ -2019,6 +2024,8 @@ class TvmDictOperationInterpreter(
 
         assertDictValueDoesNotOverflow(scope, dictId, sliceValue)
             ?: return
+        assignTlbToInputDictValue(scope, sliceValue)
+            ?: return
 
         if (ctx.tvmOptions.forkOnEachPossibleElementInDictGet) {
             val leaves = scope.ctx.flattenReferenceIte(sliceValue, extractAllocated = true, extractStatic = true)
@@ -2160,6 +2167,8 @@ class TvmDictOperationInterpreter(
 
         assertDictValueDoesNotOverflow(scope, dictId, value)
             ?: return
+        assignTlbToInputDictValue(scope, value)
+            ?: return
 
         handleAllocatedDictRemoveKey(
             scope,
@@ -2294,6 +2303,8 @@ class TvmDictOperationInterpreter(
             } else {
                 val oldValue = this.calcOnState { dictGetValue(dictCellRef, dictId, key) }
                 assertDictValueDoesNotOverflow(this, dictId, oldValue)
+                    ?: return@doWithConditions
+                assignTlbToInputDictValue(this, oldValue)
                     ?: return@doWithConditions
                 val unwrappedValue =
                     unwrapDictValue(this, oldValue, valueType)
@@ -2498,6 +2509,8 @@ class TvmDictOperationInterpreter(
 
         assertDictValueDoesNotOverflow(scope, keyLength.asDictId(), value)
             ?: return true
+        assignTlbToInputDictValue(scope, value)
+            ?: return true
 
         if (!removeKey) {
             composeStackAfterDictMinMaxOp(scope, valueType, unwrappedValue, keyKind, resultElement, inst)
@@ -2556,6 +2569,8 @@ class TvmDictOperationInterpreter(
                 ?: return
 
         assertDictValueDoesNotOverflow(scope, dictId, value)
+            ?: return
+        assignTlbToInputDictValue(scope, value)
             ?: return
 
         if (!removeKey) {
@@ -2803,6 +2818,8 @@ class TvmDictOperationInterpreter(
 
         assertDictValueDoesNotOverflow(scope, dictId, value)
             ?: return
+        assignTlbToInputDictValue(scope, value)
+            ?: return
 
         scope.doWithState {
             addValueOnStack(unwrappedValue, valueType)
@@ -2845,6 +2862,8 @@ class TvmDictOperationInterpreter(
                         ?: return@doInputDictNextPrev
 
                 assertDictValueDoesNotOverflow(this, dictId, value)
+                    ?: return@doInputDictNextPrev
+                assignTlbToInputDictValue(this, value)
                     ?: return@doInputDictNextPrev
 
                 this.doWithState {
@@ -3228,6 +3247,52 @@ class TvmDictOperationInterpreter(
 
             mkBvSignedLessOrEqualExpr(maxDictLeafBits, maxDataLengthSizeExpr)
         }
+
+    /**
+     * Gives a TL-B stack to the input slices among the possible values of [value].
+     *
+     * A value of an input dictionary is a fresh symbolic slice that has no TL-B structure,
+     * so all reads from it (e.g. `LDGRAMS`) would be performed on raw cell data with symbolic shifts,
+     * which makes the constraints hard for the solver and prevents int-blasting.
+     * Here such slices get the [compositeLabelOfUnknown] structure (like an input message body),
+     * so that the type of each read can be inferred lazily.
+     */
+    private fun assignTlbToInputDictValue(
+        scope: TvmStepScopeManager,
+        value: UHeapRef,
+    ): Unit? {
+        val inputSlices =
+            ctx.flattenReferenceIte(value, extractAllocated = false, extractStatic = true).map { it.second }
+
+        for (slice in inputSlices) {
+            val alreadyHasTlb =
+                scope.calcOnState { dataCellInfoStorage.sliceMapper.getTlbStack(slice) != null }
+            if (alreadyHasTlb) {
+                continue
+            }
+
+            val cell =
+                scope.calcOnState { memory.readField(slice, TvmContext.sliceCellField, ctx.addressSort) }
+                    as? UConcreteHeapRef
+                    ?: continue
+
+            val cellWasGiven = scope.calcOnState { dataCellInfoStorage.mapper.addressWasGiven(cell) }
+            if (cellWasGiven) {
+                // the cell already has a label, it is not a fresh dictionary value
+                continue
+            }
+
+            val mapper = scope.calcOnState { dataCellInfoStorage.mapper }
+            mapper.addLabel(scope, cell, compositeLabelOfUnknown)
+                ?: return null
+
+            scope.doWithState {
+                dataCellInfoStorage.sliceMapper.allocateInitialSlice(ctx, slice, compositeLabelOfUnknown)
+            }
+        }
+
+        return Unit
+    }
 
     private fun assertDictValueDoesNotOverflow(
         scope: TvmStepScopeManager,

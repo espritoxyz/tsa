@@ -44,6 +44,7 @@ import org.usvm.machine.types.memory.ConcreteSizeBlockField
 import org.usvm.machine.types.memory.SliceRefField
 import org.usvm.machine.types.memory.SymbolicSizeBlockField
 import org.usvm.machine.types.memory.stack.BadSizeContext
+import org.usvm.machine.types.memory.stack.ConstTlbStackFrame
 import org.usvm.machine.types.memory.stack.LimitedLoadData
 import org.usvm.machine.types.memory.stack.TlbStack
 import org.usvm.mkSizeAddExpr
@@ -621,8 +622,41 @@ fun TvmStepScopeManager.storeSliceTlbLabelInBuilder(
             }
         val sliceLength = mkSizeSubExpr(cellLength, dataPos)
 
+        val isAddress = sliceIsAddress(slice, sliceLength, cellRef)
+
+        if (!isAddress) {
+            // Fully concrete slice (e.g. from STSLICECONST/PUSHSLICE): store it as a TL-B constant,
+            // so that its fields can later be read with arbitrary loads instead of falling back to raw cell data.
+            val constantBits =
+                calcOnState {
+                    val constantTail =
+                        if (slice is UConcreteHeapRef && sliceLength is KBitVecValue) {
+                            val frame =
+                                dataCellInfoStorage.sliceMapper
+                                    .getTlbStack(slice)
+                                    ?.frames
+                                    ?.singleOrNull()
+                            val tail = (frame as? ConstTlbStackFrame)?.constantTailOrNull()
+                            tail?.takeIf { it.length == sliceLength.intValue() }
+                        } else {
+                            null
+                        }
+                    constantTail ?: extractConstantSliceBits(cellRef, dataPos, cellLength)
+                }
+            if (constantBits != null) {
+                calcOnState {
+                    if (constantBits.isEmpty()) {
+                        copyTlbToNewBuilder(oldBuilder, newBuilder)
+                    } else {
+                        addTlbConstantToBuilder(oldBuilder, newBuilder, constantBits)
+                    }
+                }
+                return@with
+            }
+        }
+
         val (label, resultSliceRef) =
-            if (sliceIsAddress(slice, sliceLength, cellRef)) {
+            if (isAddress) {
                 // store TL-B address
                 TlbAddressByRef(sliceLength) to slice
             } else {
@@ -644,6 +678,36 @@ fun TvmStepScopeManager.storeSliceTlbLabelInBuilder(
             }
         }
     }
+
+/**
+ * @return the bits of an allocated cell in range [[dataPos], [cellLength]) if all of them are concrete, `null` otherwise.
+ */
+private fun TvmState.extractConstantSliceBits(
+    cellRef: UHeapRef,
+    dataPos: UExpr<TvmSizeSort>,
+    cellLength: UExpr<TvmSizeSort>,
+): String? {
+    if (cellRef !is UConcreteHeapRef || !cellRef.isAllocated) {
+        return null
+    }
+    if (dataPos !is KBitVecValue || cellLength !is KBitVecValue) {
+        return null
+    }
+    val start = dataPos.intValue()
+    val end = cellLength.intValue()
+    if (start < 0 || end < start || end > TvmContext.MAX_DATA_LENGTH) {
+        return null
+    }
+    val cellData =
+        fieldManagers.cellDataFieldManager.readCellDataForBuilderOrAllocatedCell(this, cellRef) as? KBitVecValue
+            ?: return null
+    // cell data is stored left-aligned: the first data bit is the most significant one
+    val bits = (cellData as KBitVecValue<*>).stringValue
+    if (bits.length != TvmContext.CELL_DATA_BITS.toInt()) {
+        return null
+    }
+    return bits.substring(start, end)
+}
 
 private fun TvmStepScopeManager.sliceIsAddress(
     slice: UHeapRef,

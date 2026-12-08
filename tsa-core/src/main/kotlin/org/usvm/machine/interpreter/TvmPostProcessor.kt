@@ -223,11 +223,20 @@ class TvmPostProcessor(
             for (expr in layer) {
                 val constraint =
                     expr.createFixationConstraint(scope, resolver, this)
-                        ?: return null
+                        ?: run {
+                            logger.debug { "Cannot create fixation constraint for ${expr.javaClass.simpleName}" }
+                            return null
+                        }
                 toAssert.add(constraint)
             }
             scope.assert(ctx.mkAnd(toAssert))
-                ?: return null
+                ?: run {
+                    logger.debug {
+                        "Cannot assert fixation constraints for deferred symbols: " +
+                            layer.groupingBy { it.javaClass.simpleName }.eachCount()
+                    }
+                    return null
+                }
         }
         return Unit
     }

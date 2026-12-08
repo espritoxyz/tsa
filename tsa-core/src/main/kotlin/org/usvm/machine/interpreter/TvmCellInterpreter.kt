@@ -17,6 +17,7 @@ import org.ton.bytecode.TvmCellBuildStbrInst
 import org.ton.bytecode.TvmCellBuildStbrefrInst
 import org.ton.bytecode.TvmCellBuildStbrqInst
 import org.ton.bytecode.TvmCellBuildStiInst
+import org.ton.bytecode.TvmCellBuildStirInst
 import org.ton.bytecode.TvmCellBuildStixInst
 import org.ton.bytecode.TvmCellBuildStonesInst
 import org.ton.bytecode.TvmCellBuildStrefAltInst
@@ -936,6 +937,11 @@ class TvmCellInterpreter(
             }
 
             is TvmCellBuildStiInst -> {
+                visitStoreIntInst(scope, stmt, stmt.c + 1, true)
+            }
+
+            is TvmCellBuildStirInst -> {
+                doSwap(scope)
                 visitStoreIntInst(scope, stmt, stmt.c + 1, true)
             }
 

@@ -24,6 +24,7 @@ that matches the task and follow links only as far as the task needs.
 | Decide whether an analysis run is good enough | [agents/evaluating-quality.md](agents/evaluating-quality.md) |
 | A run is bad: find out why | [agents/diagnosing.md](agents/diagnosing.md) |
 | Read logs, state graphs, thread and memory dumps | [agents/debugging-tools.md](agents/debugging-tools.md) |
+| Record or pick up deferred work (tech debt, prepared drafts) | [agents/tech-debt.md](agents/tech-debt.md) |
 
 The usual path is running-analysis → evaluating-quality → diagnosing → one file in `agents/problems/`.
 `agents/problems/` describes specific defects and how to fix them in the engine; open a file there only
@@ -39,3 +40,5 @@ Rules for `agents/`:
 - Every file must be reachable from this file by links. Refer to other files with markdown links
   (`[name](relative/path.md)`), not with plain paths; a new file in `agents/problems/` gets a row in
   the table of [agents/diagnosing.md](agents/diagnosing.md).
+- Deferred or blocked work goes to [agents/tech-debt.md](agents/tech-debt.md); prepared but unmerged code
+  (tests, patches) goes to [agents/drafts/](agents/drafts/README.md), never into the source tree.

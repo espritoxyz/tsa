@@ -4,7 +4,6 @@ import org.ton.bytecode.TvmInst
 import org.usvm.StepResult
 import org.usvm.UBoolExpr
 import org.usvm.forkblacklists.UForkBlackList
-import org.usvm.isFalse
 import org.usvm.isTrue
 import org.usvm.machine.TvmStepScopeManager.TvmStepScope.StepScopeState.CANNOT_BE_PROCESSED
 import org.usvm.machine.TvmStepScopeManager.TvmStepScope.StepScopeState.CAN_BE_PROCESSED
@@ -162,13 +161,20 @@ class TvmStepScopeManager(
                 givenConditionsWithActions
             }
 
-        if (givenConditionsWithActions.count { !it.condition.isFalse } > 1) {
-            originalState.forkPoints += originalState.pathNode
-        }
+        val possibleForkPoint = originalState.pathNode
 
         val states = ctx.statesForkProvider.forkMulti(originalState, conditionsWithActions.map { it.condition })
-        states.filterNotNull().forEach {
+        val aliveStates = states.filterNotNull()
+        aliveStates.forEach {
             it.models = it.models.map { it.wrap(ctx) }
+        }
+
+        // Conditions that are not syntactically false may still be UNSAT. A fork point is registered only
+        // if the state was really split: otherwise loop iterations without forks count against the iteration limit.
+        if (aliveStates.size > 1) {
+            aliveStates.forEach {
+                it.forkPoints += possibleForkPoint
+            }
         }
         if (!doNotKillScopeOnDoWithConditions) {
             scope.stepScopeState = CANNOT_BE_PROCESSED
