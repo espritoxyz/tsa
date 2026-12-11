@@ -16,6 +16,7 @@ import org.ton.bytecode.TvmOrdContinuation
 import org.ton.bytecode.TvmQuitContinuation
 import org.ton.bytecode.TvmRegisterSavelist
 import org.ton.bytecode.TvmRepeatContinuation
+import org.ton.bytecode.TvmTryHandlerContinuation
 import org.ton.bytecode.TvmUntilContinuation
 import org.ton.bytecode.TvmWhileContinuation
 import org.usvm.UHeapRef
@@ -328,6 +329,7 @@ private fun TvmStepScopeManager.jump(cont: TvmContinuation) {
         is TvmAgainContinuation -> doAgainJump(cont)
         is TvmExceptionContinuation -> doExceptionJump(cont)
         is TvmMethodReturnContinuation -> doMethodReturnJump(cont)
+        is TvmTryHandlerContinuation -> doTryHandlerJump(cont)
     }
 }
 
@@ -362,6 +364,18 @@ private fun TvmStepScopeManager.doMethodReturnJump(cont: TvmMethodReturnContinua
     }
 
     doOrdJump(cont.returnSite)
+}
+
+private fun TvmStepScopeManager.doTryHandlerJump(cont: TvmTryHandlerContinuation) {
+    doWithState {
+        // frames of the methods called inside the TRY body are not popped by regular returns
+        // when an exception is thrown, so drop them here
+        while (callStack.size > cont.callStackDepth) {
+            callStack.pop()
+        }
+    }
+
+    jump(cont.handler)
 }
 
 private fun TvmStepScopeManager.doQuitJump(cont: TvmQuitContinuation) =

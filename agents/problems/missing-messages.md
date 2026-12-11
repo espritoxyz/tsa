@@ -132,15 +132,11 @@ Rebuild the CLI jar (`./gradlew :tsa-cli:shadowJar`) before rerunning. Remove th
 
 ## Known limitations
 
-- **The call stack is not unwound on exceptions.**
-  - `TvmExceptionsTryInst` saves only `c0`/`c2` into the handler continuation.
-  - On a throw, `setFailure` jumps to `c2` (`TsaArtificialJmpToContInst`) without popping the
-    `callStack` frames pushed by `CALLDICT` inside the `TRY` body. Only `doMethodReturnJump` pops frames.
-  - As a result, a `SENDRAWMSG` in a catch handler or after it gets extra frames in its callstack, and
-    one send site produces several different `MsgIdentifier` hashes.
-  - Fix location: remember the call stack depth when `TRY` creates the handler and truncate to it
-    when jumping to the handler (`TvmExceptionsInterpreter`, `TvmContinuationUtils.kt`). `TRYARGS`
-    is not interpreted yet; when it is added, it needs the same treatment.
+- **`TRYARGS` does not unwind the call stack.** `TRY` wraps its handler in `TvmTryHandlerContinuation`,
+  which truncates `callStack` to its depth at `TRY` before the handler runs (`doTryHandlerJump` in
+  `TvmContinuationUtils.kt`); otherwise frames of methods called in the `TRY` body would stay, and a send in
+  or after the handler would get a different `MsgIdentifier`. `TRYARGS` is not interpreted yet; when it is
+  added, it must create the same wrapper.
 - **External-out (log) messages break action parsing.**
   - `parseMessageInfo` asserts that the first tag bit is `0` (`int_msg_info`).
   - An `ext_out_msg_info$11` action (for example a log emitted with `addr_none` destination) makes
