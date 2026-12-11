@@ -40,6 +40,7 @@ import org.usvm.machine.state.TvmResult
 import org.usvm.machine.state.TvmState
 import org.usvm.machine.state.TvmSymbolicC5
 import org.usvm.machine.state.allocSliceFromCell
+import org.usvm.machine.state.extractFullCellIfItIsConcrete
 import org.usvm.machine.state.getBalance
 import org.usvm.machine.state.getCellContractInfoParam
 import org.usvm.machine.state.getContractInfoParamOf
@@ -57,6 +58,7 @@ import org.usvm.machine.state.messages.TlbInternalMessageContent
 import org.usvm.machine.state.messages.ValueOrDeadScope
 import org.usvm.machine.state.messages.asCellRefUnsafe
 import org.usvm.machine.state.messages.asSlice
+import org.usvm.machine.state.messages.calculateConcreteForwardFeeOfCells
 import org.usvm.machine.state.messages.calculateTwoThirdLikeInTVM
 import org.usvm.machine.state.messages.scopeDied
 import org.usvm.machine.state.messages.unwrap
@@ -734,28 +736,47 @@ class TvmTransactionInterpreter(
         sendIgnoreErrors: UBoolExpr,
         restActions: TvmStepScopeManager.(MessageHandlingState) -> Unit,
     ) {
-        val fwdFeeSymbolic =
-            scope.calcOnState {
-                with(ctx) {
-                    makeSymbolicPrimitive(
-                        mkBvSort(TvmContext.BITS_FOR_FWD_FEE),
-                        TvmFwdFee(),
-                    ).zeroExtendToSort(int257sort)
-                }
-            }
         val content = currentMessage.content
         requireNotNull(content) {
             "The caller must check that the content is non-null"
         }
-        val fwdFeeInfo =
-            FwdFeeInfo(
-                fwdFeeSymbolic,
-                content.stateInit.asCellRefUnsafe()?.value,
-                content.bodyOriginalRef,
-            )
-        scope.doWithState {
-            forwardFees = forwardFees.add(fwdFeeInfo)
-        }
+        val stateInitRef = content.stateInit.asCellRefUnsafe()?.value
+        val bodyRef = content.bodyOriginalRef
+
+        // If the cells the forward fee depends on are concrete (in particular, when there are no such cells),
+        // the fee is computed right away. Otherwise, it is a symbol that is fixated in the postprocess,
+        // and the infeasible branches (e.g. "the message value is not enough to pay the fee") are explored to the end.
+        val concreteFwdFee =
+            scope.calcOnState {
+                val stateInitCell =
+                    stateInitRef?.let {
+                        (it as? UConcreteHeapRef)?.let { ref -> extractFullCellIfItIsConcrete(ref) }
+                            ?: return@calcOnState null
+                    }
+                val bodyCell =
+                    bodyRef?.let {
+                        (it as? UConcreteHeapRef)?.let { ref -> extractFullCellIfItIsConcrete(ref) }
+                            ?: return@calcOnState null
+                    }
+                calculateConcreteForwardFeeOfCells(stateInitCell, bodyCell)
+            }
+
+        val fwdFee =
+            if (concreteFwdFee != null) {
+                concreteFwdFee.toBv257()
+            } else {
+                val symbol =
+                    scope.calcOnState {
+                        makeSymbolicPrimitive(
+                            mkBvSort(TvmContext.BITS_FOR_FWD_FEE),
+                            TvmFwdFee(),
+                        ).zeroExtendToSort(int257sort)
+                    }
+                scope.doWithState {
+                    forwardFees = forwardFees.add(FwdFeeInfo(symbol, stateInitRef, bodyRef))
+                }
+                symbol
+            }
         val isDefinitelyNotIgnoreError = sendIgnoreErrors.isFalse
 
         when (currentState) {
@@ -772,7 +793,7 @@ class TvmTransactionInterpreter(
                         sendRemainingBalance,
                         sendFwdFeesSeparately,
                         computeFees,
-                        fwdFeeSymbolic,
+                        fwdFee,
                         currentMessage,
                         scope.calcOnState { currentContract },
                     )
