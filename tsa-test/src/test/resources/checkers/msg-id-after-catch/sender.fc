@@ -1,0 +1,26 @@
+#include "../../imports/stdlib.fc";
+
+;; a separate function, so that the throw happens inside a CALLDICT frame of the TRY body
+() maybe_throw(int flag) impure {
+    throw_if(77, flag);
+}
+
+() recv_internal(int my_balance, int msg_value, cell in_msg_full, slice msg_body) impure {
+    int flag = msg_body~load_uint(1);
+    int caught = 0;
+    try {
+        maybe_throw(flag);
+    } catch (_, _) {
+        caught = 1;
+    }
+
+    ;; one send site for both paths: its message identifier must not depend on whether an exception was caught
+    cell msg = begin_cell()
+        .store_uint(0x18, 6)
+        .store_slice("EQD9ONCYURxDAV4CzRhc_Kw77_-omip_INZUQGOKlHW523p1"a)
+        .store_coins(100000000)
+        .store_uint(0, 1 + 4 + 4 + 64 + 32 + 1 + 1)
+        .store_uint(caught, 1)
+        .end_cell();
+    send_raw_message(msg, 0);
+}

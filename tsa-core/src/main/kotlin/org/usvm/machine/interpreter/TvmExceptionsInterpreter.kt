@@ -17,6 +17,7 @@ import org.ton.bytecode.TvmExceptionsThrowifShortInst
 import org.ton.bytecode.TvmExceptionsThrowifnotInst
 import org.ton.bytecode.TvmExceptionsThrowifnotShortInst
 import org.ton.bytecode.TvmExceptionsTryInst
+import org.ton.bytecode.TvmTryHandlerContinuation
 import org.usvm.UExpr
 import org.usvm.machine.TvmContext
 import org.usvm.machine.TvmContext.TvmInt257Sort
@@ -133,7 +134,11 @@ class TvmExceptionsInterpreter(
                     val registers = registersOfCurrentContract
                     val oldC2 = registers.c2.value
                     val cc = extractCurrentContinuation(stmt, saveC0 = true, saveC1 = true, saveC2 = true)
-                    val handler = cont.defineC2(oldC2).defineC0(cc)
+                    val handler =
+                        TvmTryHandlerContinuation(
+                            cont.defineC2(oldC2).defineC0(cc),
+                            callStackDepth = callStack.size,
+                        )
 
                     registers.c0 = C0Register(cc)
                     registers.c2 = C2Register(handler)
