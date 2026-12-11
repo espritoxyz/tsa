@@ -1,0 +1,34 @@
+#include "../../imports/stdlib.fc";
+
+() recv_internal(int my_balance, int msg_value, cell in_msg_full, slice in_msg_body) impure {
+    int op = in_msg_body~load_uint(32);
+
+    if (op == 1) {
+        ;; changes the contract state, commits it and then fails
+        set_data(begin_cell().store_uint(1, 32).end_cell());
+        commit();
+        throw(101);
+    }
+
+    if (op == 2) {
+        ;; fails without a commit: the contract state is not changed
+        set_data(begin_cell().store_uint(2, 32).end_cell());
+        throw(102);
+    }
+
+    if (op == 3) {
+        ;; sends a message, commits and then fails: the message is still sent
+        slice cs = in_msg_full.begin_parse();
+        cs~skip_bits(4);
+        slice sender = cs~load_msg_addr();
+        cell msg = begin_cell()
+            .store_uint(0x10, 6)
+            .store_slice(sender)
+            .store_coins(0)
+            .store_uint(0, 1 + 4 + 4 + 64 + 32 + 1 + 1)
+            .end_cell();
+        send_raw_message(msg, 64);
+        commit();
+        throw(103);
+    }
+}
