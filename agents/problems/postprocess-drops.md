@@ -55,7 +55,10 @@ and every postprocess step treats null as death. UNKNOWN is never kept as "maybe
    - random address constraints, public keys, then `postprocessDeferredEvalSymbols`, signatures,
      structural constraints, auth values.
 3. Deferred evaluation symbols (`interpreter/DeferredEvaluationSymbol.kt`): `HashSymbol`,
-   `DepthSymbol`, `Sha256Symbol`, `FwdFeeSymbol`, `CDataSizeSymbol`. They are split into layers by
+   `DepthSymbol`, `Sha256Symbol`, `FwdFeeSymbol`, `CDataSizeSymbol`. A forward fee of a sent message is a
+   `FwdFeeSymbol` only when its state init or body is not fully concrete; otherwise
+   `TvmTransactionInterpreter.handleSingleMessage` computes it during execution, and no symbol is created.
+   They are split into layers by
    dependency (`splitIntoLayers`); each layer is fixed from the current model with
    `createFixationConstraint` (e.g. `fixateValueAndHash`: fix the cell to its model value and the
    hash to the concrete hash of that value) and asserted. If fixing one symbol changes what

@@ -25,6 +25,13 @@ fun calculateConcreteForwardFee(
     val stateInitCell = stateInit?.let { transformTestCellIntoCell(stateInit) }
     val msgBodyCell = msgBody?.let { transformTestCellIntoCell(msgBody) }
 
+    return calculateConcreteForwardFeeOfCells(stateInitCell, msgBodyCell)
+}
+
+fun calculateConcreteForwardFeeOfCells(
+    stateInitCell: Cell?,
+    msgBodyCell: Cell?,
+): Long {
     val cells = mutableListOf<Cell>()
     if (stateInitCell != null) {
         cells += stateInitCell
