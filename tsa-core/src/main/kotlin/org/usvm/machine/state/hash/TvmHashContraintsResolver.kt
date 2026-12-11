@@ -10,12 +10,19 @@ import io.ksmt.sort.KBoolSort
 import io.ksmt.sort.KBvSort
 import io.ksmt.utils.uncheckedCast
 import mu.KLogging
+import org.usvm.UAddressSort
 import org.usvm.UBoolExpr
 import org.usvm.UBvSort
 import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
+import org.usvm.UHeapRef
+import org.usvm.UIteExpr
 import org.usvm.USort
+import org.usvm.api.readField
+import org.usvm.collection.set.primitive.setEntries
 import org.usvm.collections.immutable.internal.MutabilityOwnership
+import org.usvm.isAllocated
+import org.usvm.isFalse
 import org.usvm.machine.TvmContext
 import org.usvm.machine.TvmContext.Companion.tctx
 import org.usvm.machine.TvmStepScopeManager
@@ -23,22 +30,35 @@ import org.usvm.machine.intblast.TvmMultiplication
 import org.usvm.machine.intblast.TvmSignedDivision
 import org.usvm.machine.intblast.TvmSignedModulo
 import org.usvm.machine.intblast.TvmTransformer
+import org.usvm.machine.state.DictId
+import org.usvm.machine.state.DictKeyInfo
 import org.usvm.machine.state.TsaAccountIdSymbol
 import org.usvm.machine.state.TvmPathConstraints
 import org.usvm.machine.state.TvmState
+import org.usvm.machine.state.allocatedDictContainsKey
 import org.usvm.machine.state.assertBuilderType
 import org.usvm.machine.state.assertDataCellType
+import org.usvm.machine.state.dictGetValue
 import org.usvm.machine.state.extractFullCellIfItIsConcrete
+import org.usvm.machine.state.getSliceRemainingRefsCount
 import org.usvm.machine.state.killCurrentState
 import org.usvm.machine.state.makeCellToSliceTlbNoFork
+import org.usvm.machine.state.readCellRef
 import org.usvm.machine.state.readCellRefsCount
+import org.usvm.machine.state.readSliceCell
+import org.usvm.machine.state.readSliceRefPos
 import org.usvm.machine.state.sliceLoadRefNoForkNoUnderflowCHeck
 import org.usvm.machine.state.slicesDataBitsAreEqual
 import org.usvm.machine.types.TvmBuilderType
 import org.usvm.machine.types.TvmDataCellType
+import org.usvm.machine.types.TvmDictCellType
+import org.usvm.machine.types.TvmType
 import org.usvm.machine.types.asCellRef
 import org.usvm.machine.types.getPossibleTypes
+import org.usvm.mkSizeAddExpr
 import org.usvm.mkSizeExpr
+import org.usvm.sizeSort
+import org.usvm.solver.UUnsatResult
 import org.usvm.test.resolver.TvmTestBuilderValue
 import org.usvm.test.resolver.TvmTestDataCellValue
 import org.usvm.test.resolver.TvmTestDictCellValue
@@ -123,12 +143,154 @@ class TvmHashConstraintsResolver(
                 }
             }
 
+        private fun isDict(ref: UConcreteHeapRef): Boolean =
+            state.getPossibleTypes(ref).singleOrNull() == TvmDictCellType
+
+        private fun compareAllocatedDicts(
+            lhs: UConcreteHeapRef,
+            rhs: UConcreteHeapRef,
+        ): UBoolExpr? =
+            with(ctx) {
+                if (!isDict(lhs) || !isDict(rhs)) return null
+                if (lhs == rhs) return trueExpr
+                if (!lhs.isAllocated ||
+                    !rhs.isAllocated ||
+                    state.inputDictionaryStorage.hasInputDictEntryAtRef(lhs) ||
+                    state.inputDictionaryStorage.hasInputDictEntryAtRef(rhs)
+                ) {
+                    return null
+                }
+
+                val lhsWidth = state.memory.readField(lhs, TvmContext.dictKeyLengthField, sizeSort).intValueOrNull
+                val rhsWidth = state.memory.readField(rhs, TvmContext.dictKeyLengthField, sizeSort).intValueOrNull
+                if (lhsWidth == null || lhsWidth != rhsWidth || lhsWidth !in 1..TvmContext.MAX_DATA_LENGTH) return null
+
+                val dictId = DictId(lhsWidth)
+                val keySort = mkBvSort(lhsWidth.toUInt())
+                val lhsEntries = state.memory.setEntries(lhs, dictId, keySort, DictKeyInfo)
+                val rhsEntries = state.memory.setEntries(rhs, dictId, keySort, DictKeyInfo)
+                if (lhsEntries.isInput || rhsEntries.isInput) return null
+
+                val keys = (lhsEntries.entries + rhsEntries.entries).map { it.setElement }.distinct()
+                val conditions = mutableListOf<UBoolExpr>()
+                for (key in keys) {
+                    val lhsContains = state.allocatedDictContainsKey(lhs, dictId, key)
+                    val rhsContains = state.allocatedDictContainsKey(rhs, dictId, key)
+                    conditions += mkEq(lhsContains, rhsContains)
+                    val presentOnBoth = mkAnd(lhsContains, rhsContains)
+                    if (!presentOnBoth.isFalse) {
+                        val lhsValue = state.dictGetValue(lhs, dictId, key)
+                        val rhsValue = state.dictGetValue(rhs, dictId, key)
+                        conditions += compareDictValuesWhenPresent(lhsValue, rhsValue, presentOnBoth) ?: return null
+                    }
+                }
+                mkAnd(conditions)
+            }
+
+        private fun compareDictValuesWhenPresent(
+            lhs: UHeapRef,
+            rhs: UHeapRef,
+            bothPresent: UBoolExpr,
+        ): UBoolExpr? =
+            with(ctx) {
+                val conditions = mutableListOf<UBoolExpr>()
+                val unsupported = mutableListOf<UBoolExpr>()
+
+                fun compare(
+                    left: UHeapRef,
+                    right: UHeapRef,
+                    guard: UBoolExpr,
+                ) {
+                    if (guard.isFalse || left == right || stateWasKilled) return
+                    when {
+                        left is UIteExpr<UAddressSort> -> {
+                            compare(left.trueBranch, right, mkAnd(guard, left.condition))
+                            compare(left.falseBranch, right, mkAnd(guard, mkNot(left.condition)))
+                        }
+                        right is UIteExpr<UAddressSort> -> {
+                            compare(left, right.trueBranch, mkAnd(guard, right.condition))
+                            compare(left, right.falseBranch, mkAnd(guard, mkNot(right.condition)))
+                        }
+                        else -> {
+                            val equal = compareDictValues(left, right)
+                            if (equal == null) unsupported += guard else conditions += mkImplies(guard, equal)
+                        }
+                    }
+                }
+
+                compare(lhs, rhs, bothPresent)
+                if (stateWasKilled) return null
+                if (unsupported.isNotEmpty()) {
+                    // A dictionary read may include a default value for keys that are absent.
+                    val constraints = state.pathConstraints.clone()
+                    constraints += mkOr(unsupported)
+                    if (solver<TvmType>().check(constraints) !is UUnsatResult) return null
+                }
+                mkAnd(conditions)
+            }
+
+        private fun compareDictValues(
+            lhs: UHeapRef,
+            rhs: UHeapRef,
+        ): UBoolExpr? =
+            with(ctx) {
+                val lhsCell = state.readSliceCell(lhs) as? UConcreteHeapRef ?: return null
+                val rhsCell = state.readSliceCell(rhs) as? UConcreteHeapRef ?: return null
+                if (isDict(lhsCell) || isDict(rhsCell)) return null
+                val lhsRefs = state.getSliceRemainingRefsCount(lhs).intValueOrNull ?: return null
+                val rhsRefs = state.getSliceRemainingRefsCount(rhs).intValueOrNull ?: return null
+                if (lhsRefs != rhsRefs) return falseExpr
+                val bitsEqual =
+                    scope.slicesDataBitsAreEqual(lhs, rhs) ?: run {
+                        stateWasKilled = true
+                        return null
+                    }
+                if (bitsEqual.isFalse || lhsRefs == 0) return bitsEqual
+
+                val conditions = mutableListOf(bitsEqual)
+                for (idx in 0..<lhsRefs) {
+                    val left = state.readCellRef(lhsCell, mkSizeAddExpr(state.readSliceRefPos(lhs), mkSizeExpr(idx)))
+                    val right = state.readCellRef(rhsCell, mkSizeAddExpr(state.readSliceRefPos(rhs), mkSizeExpr(idx)))
+                    if (left == right) continue
+                    if (left !is UConcreteHeapRef ||
+                        right !is UConcreteHeapRef ||
+                        !left.isAllocated ||
+                        !right.isAllocated
+                    ) {
+                        return null
+                    }
+                    conditions += compareChildCells(left, right) ?: return null
+                }
+                mkAnd(conditions)
+            }
+
+        private fun compareChildCells(
+            lhs: UConcreteHeapRef,
+            rhs: UConcreteHeapRef,
+        ): UBoolExpr? {
+            if (lhs == rhs) return ctx.trueExpr
+            if (isDict(lhs) || isDict(rhs)) return compareAllocatedDicts(lhs, rhs)
+            val lhsRefs = state.readCellRefsCount(lhs.asCellRef()).intValueOrNull
+            val rhsRefs = state.readCellRefsCount(rhs.asCellRef()).intValueOrNull
+            return when {
+                lhsRefs != null -> transformToCellEquality(lhs, rhs)
+                rhsRefs != null -> transformToCellEquality(rhs, lhs)
+                else -> null
+            }
+        }
+
         private fun transformToCellEquality(
             fullyConcreteRef: UConcreteHeapRef,
             refToFixate: UConcreteHeapRef,
         ): UBoolExpr? {
             if (fullyConcreteRef == refToFixate) {
                 return ctx.trueExpr
+            }
+
+            if (isDict(fullyConcreteRef) ||
+                isDict(refToFixate)
+            ) {
+                return compareAllocatedDicts(fullyConcreteRef, refToFixate)
             }
 
             val possibleLhsTypes = state.getPossibleTypes(fullyConcreteRef).toList()
@@ -314,21 +476,7 @@ class TvmHashConstraintsResolver(
                 if (newSlice1 !is UConcreteHeapRef || newSlice2 !is UConcreteHeapRef) {
                     return null
                 }
-                val ref1Refs = state.readCellRefsCount(ref1).intValueOrNull
-                val ref2Refs = state.readCellRefsCount(ref2).intValueOrNull
-
-                val childCond =
-                    if (ref1Refs != null) {
-                        transformToCellEquality(ref1.value, ref2.value)
-                            ?: return null
-                    } else if (ref2Refs != null) {
-                        transformToCellEquality(ref2.value, ref1.value)
-                            ?: return null
-                    } else {
-                        return null
-                    }
-
-                result.add(childCond)
+                result.add(compareChildCells(ref1.value, ref2.value) ?: return null)
 
                 slice1 = newSlice1
                 slice2 = newSlice2
@@ -374,6 +522,7 @@ class TvmHashConstraintsResolver(
         ): UBoolExpr? {
             if (l is TvmHashSymbol && r is TvmHashSymbol) {
                 logger.debug("Hash equality in path constraints")
+                if (isDict(l.ref) || isDict(r.ref)) return compareAllocatedDicts(l.ref, r.ref)
                 val possibleLhsTypes = state.getPossibleTypes(l.ref).toList()
                 val possibleRhsTypes = state.getPossibleTypes(r.ref).toList()
                 if ((TvmDataCellType in possibleLhsTypes || TvmBuilderType in possibleLhsTypes) &&
