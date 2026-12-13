@@ -55,6 +55,26 @@ class TvmPathConstraints(
         )
     }
 
+    /** A copy with the same type and equality constraints, and [constraints] instead of all the others. */
+    fun withTvmConstraints(constraints: Iterable<UBoolExpr>): TvmPathConstraints {
+        val thisOwnership = MutabilityOwnership()
+        val cloneOwnership = MutabilityOwnership()
+        val clonedEqualityConstraints = equalityConstraints.clone(thisOwnership, cloneOwnership)
+        val clonedTypeConstraints = typeConstraints.clone(clonedEqualityConstraints, thisOwnership, cloneOwnership)
+        this.ownership = thisOwnership
+        val result =
+            TvmPathConstraints(
+                ctx = ctx,
+                ownership = cloneOwnership,
+                equalityConstraints = clonedEqualityConstraints,
+                typeConstraints = clonedTypeConstraints,
+                numericConstraints = UNumericConstraints(ctx, sort = ctx.bv32Sort, ownership = cloneOwnership),
+                tvmSoftConstraints = tvmSoftConstraints,
+            )
+        constraints.forEach { result += it }
+        return result
+    }
+
     // exclude type and equality constraints
     fun tvmConstraintsSequence(): Sequence<UBoolExpr> {
         if (isFalse) {

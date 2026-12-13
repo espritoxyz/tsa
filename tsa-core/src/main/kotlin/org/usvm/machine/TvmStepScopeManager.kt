@@ -3,17 +3,22 @@ package org.usvm.machine
 import org.ton.bytecode.TvmInst
 import org.usvm.StepResult
 import org.usvm.UBoolExpr
+import org.usvm.constraints.UPathConstraints
 import org.usvm.forkblacklists.UForkBlackList
 import org.usvm.isTrue
 import org.usvm.machine.TvmStepScopeManager.TvmStepScope.StepScopeState.CANNOT_BE_PROCESSED
 import org.usvm.machine.TvmStepScopeManager.TvmStepScope.StepScopeState.CAN_BE_PROCESSED
 import org.usvm.machine.TvmStepScopeManager.TvmStepScope.StepScopeState.DEAD
+import org.usvm.machine.slicing.combinedWith
+import org.usvm.machine.slicing.sliceRelatedTo
 import org.usvm.machine.state.TvmState
 import org.usvm.machine.state.c2IsDefault
+import org.usvm.machine.types.TvmModel
 import org.usvm.machine.types.TvmStructuralConstraintsHolder
 import org.usvm.machine.types.TvmType
 import org.usvm.machine.types.wrap
 import org.usvm.solver.USatResult
+import org.usvm.solver.USolverResult
 import org.usvm.solver.UUnknownResult
 import org.usvm.solver.UUnsatResult
 
@@ -424,12 +429,11 @@ class TvmStepScopeManager(
                 val constraints = originalState.pathConstraints.clone()
                 constraints += constraint
 
-                val solver = originalState.ctx.solver<TvmType>()
-                val solverResult = solver.check(constraints)
+                val solverResult = checkSlicedFirst(constraints, constraint)
 
                 when (solverResult) {
                     is USatResult -> {
-                        originalState.models = listOf(solverResult.model.wrap(ctx))
+                        originalState.models = listOf(solverResult.model)
                     }
 
                     is UUnsatResult -> {
@@ -500,12 +504,43 @@ class TvmStepScopeManager(
             val constraints = originalState.pathConstraints.clone()
             constraints += condition
 
-            val solver = originalState.ctx.solver<TvmType>()
-            val solverResult = solver.check(constraints)
+            val solverResult = checkSlicedFirst(constraints, condition)
 
             return when (solverResult) {
-                is USatResult -> originalState.models += solverResult.model.wrap(ctx)
+                is USatResult -> originalState.models += solverResult.model
                 is UUnknownResult, is UUnsatResult -> null
+            }
+        }
+
+        /**
+         * Checks [constraints] (the path constraints of [originalState] and [newConstraint]) by solving only the
+         * constraints connected to [newConstraint]: the others are already satisfied by the model of the state,
+         * and they share no free values with the connected ones. UNSAT of the slice is UNSAT of [constraints];
+         * a model of the slice is combined with the model of the state. On UNKNOWN the whole query is checked.
+         *
+         * The parts of the path the new constraint does not touch are often the hardest ones (nonlinear
+         * arithmetic), and the solver does not have to solve them again on every check.
+         */
+        private fun checkSlicedFirst(
+            constraints: UPathConstraints<TvmType>,
+            newConstraint: UBoolExpr,
+        ): USolverResult<TvmModel> {
+            val solver = originalState.ctx.solver<TvmType>()
+            val stateModel = originalState.tvmModels.firstOrNull()
+            val slice = stateModel?.let { originalState.pathConstraints.sliceRelatedTo(ctx, newConstraint) }
+            if (stateModel != null && slice != null) {
+                val sliceConstraints = originalState.pathConstraints.withTvmConstraints(slice.constraints)
+                when (val slicedResult = solver.check(sliceConstraints)) {
+                    is USatResult -> return USatResult(stateModel.combinedWith(ctx, slicedResult.model, slice.symbols))
+                    is UUnsatResult -> return UUnsatResult()
+                    is UUnknownResult -> Unit
+                }
+            }
+
+            return when (val result = solver.check(constraints)) {
+                is USatResult -> USatResult(result.model.wrap(ctx))
+                is UUnsatResult -> UUnsatResult()
+                is UUnknownResult -> UUnknownResult()
             }
         }
 
