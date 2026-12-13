@@ -60,5 +60,7 @@ A new instruction or behavior may be missing in the TVM version of that image.
 
 - The test failed before the change and passes after it.
 - There is a comparison with concrete TVM (Fift or sandbox) covering the edge cases.
+- Code that adds path constraints or changes memory without the solver keeps `state.models` consistent with the
+  path constraints (see the invariant in [diagnosing.md](diagnosing.md)).
 - Lint passes; the matching `agents/` file and `docs/` are updated if knowledge or user-visible behavior changed.
 - Any required toolchain or `ton-disassembler` update is reported to the user.

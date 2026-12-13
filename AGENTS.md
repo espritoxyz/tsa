@@ -25,6 +25,7 @@ that matches the task and follow links only as far as the task needs.
 | A run is bad: find out why | [agents/diagnosing.md](agents/diagnosing.md) |
 | Read logs, state graphs, thread and memory dumps | [agents/debugging-tools.md](agents/debugging-tools.md) |
 | Record or pick up deferred work (tech debt, prepared drafts) | [agents/tech-debt.md](agents/tech-debt.md) |
+| Record or read general findings to share (solver tuning, methods) | [agents/insights/](agents/insights/README.md) |
 
 The usual path is running-analysis → evaluating-quality → diagnosing → one file in `agents/problems/`.
 `agents/problems/` describes specific defects and how to fix them in the engine; open a file there only
@@ -33,6 +34,8 @@ when [agents/diagnosing.md](agents/diagnosing.md) points to it or the task is di
 Rules for `agents/`:
 
 - Keep only lasting knowledge about TSA — no notes about one-off operations, specific runs or numbers from them.
+  The exception is [agents/insights/](agents/insights/README.md): general findings meant to be shared outside TSA,
+  where numbers are allowed together with the method that produced them (see the rules there).
 - Describe what exists in the code on the current branch; when a change lands, update the matching file.
 - If during work you find that something in `agents/` is outdated or wrong (does not match the code or
   the observed behavior), tell the user what is wrong and what you propose to change, and ask for

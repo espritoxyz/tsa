@@ -11,6 +11,18 @@ A limit is the right fix only when the analysis is correct and simply needs more
 `--iteration-limit` and `--max-recursion-depth` are the usual exception: they bound the analysis by design,
 and raising them is the normal fix when meaningful paths are cut (see [problems/loop-and-recursion-limits.md](problems/loop-and-recursion-limits.md)).
 
+## Invariant: state models satisfy the path constraints
+
+Every model in `TvmState.models` must satisfy every constraint in `state.pathConstraints`. The engine relies
+on it everywhere: `TvmStepScope.assert` / `checkSat` skip the solver when a model already satisfies the new
+constraint, forks reuse models, test resolution evaluates the path in the model. A state whose model evaluates
+some of its path constraints to false is a severe bug: it yields wrong verdicts, wrong tests and broken
+solver-side optimizations. Never work around it (for example by re-solving or filtering such states);
+find the place that added a constraint or changed memory without updating the models and fix it there.
+To check, evaluate `state.pathConstraints` (`TvmPathConstraints.tvmConstraintsSequence()` plus the type and
+equality constraints) in each model; `TvmTestStateResolver` fails with `Resolving contradicting state!` when it
+meets such a state.
+
 ## Triage order
 
 1. **Is this the code you think it is?** Rebuild the jar (`./gradlew :tsa-cli:shadowJar`) after every change
