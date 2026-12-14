@@ -1,0 +1,21 @@
+#include "../imports/stdlib.fc";
+
+;; Iterates over an input dictionary and reads several fields of each value.
+;; A value read on a later iteration is an ITE of the cells of earlier values (which already have an inferred
+;; TL-B structure) and a fresh cell, and the slice of this value has one TL-B stack for all of these cells.
+() recv_internal(slice in_msg_body) impure {
+    cell d = in_msg_body~load_dict();
+    int total = 0;
+    int i = 0;
+    do {
+        (i, slice v, int found) = d.udict_get_next?(32, i);
+        if (found) {
+            int a = v~load_uint(32);
+            int b = v~load_uint(64);
+            int c = v~load_uint(64);
+            total += a + b + c;
+        }
+    } until (~ found);
+    throw_if(200, total > 0);
+    throw(201);
+}

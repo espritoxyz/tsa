@@ -306,28 +306,60 @@ fun generateTlbFieldConstraints(
                                     bitSizeConstraint(bitSize, structure.typeLabel.isSigned, fieldValue, sort)
                                 }
 
-                                is TlbIntegerLabel.VariantsList -> {
-                                    val initial =
-                                        bitSizeConstraint(
-                                            mkSizeExpr(bitSizeNonCasted.other),
-                                            structure.typeLabel.isSigned,
-                                            fieldValue,
-                                            sort,
-                                        )
-                                    bitSizeNonCasted.variants.fold(initial) { acc, (guard, curSize) ->
-                                        mkIte(
-                                            guard,
-                                            trueBranch =
+                                is TlbIntegerLabel.VariantsList ->
+                                    if (bitSizeNonCasted.guardsAreDisjoint) {
+                                        // Coins has disjoint guards (length == 1..15), so guarded
+                                        // implications avoid materializing the nested constraint ITE.
+                                        val constraints = mutableListOf<UBoolExpr>()
+                                        bitSizeNonCasted.variants.forEach { (guard, curSize) ->
+                                            constraints +=
+                                                guard.implies(
+                                                    bitSizeConstraint(
+                                                        mkSizeExpr(curSize),
+                                                        structure.typeLabel.isSigned,
+                                                        fieldValue,
+                                                        sort,
+                                                    ),
+                                                )
+                                        }
+                                        val anyGuard =
+                                            bitSizeNonCasted.variants
+                                                .map { it.first }
+                                                .fold(falseExpr as UBoolExpr) { acc, guard -> mkOr(acc, guard) }
+                                        constraints +=
+                                            mkNot(anyGuard).implies(
                                                 bitSizeConstraint(
-                                                    mkSizeExpr(curSize),
+                                                    mkSizeExpr(bitSizeNonCasted.other),
                                                     structure.typeLabel.isSigned,
                                                     fieldValue,
                                                     sort,
                                                 ),
-                                            falseBranch = acc,
-                                        )
+                                            )
+                                        mkAnd(constraints)
+                                    } else {
+                                        // Preserve the original last-matching-variant priority for
+                                        // generic/overlapping VariantsList values.
+                                        val initial =
+                                            bitSizeConstraint(
+                                                mkSizeExpr(bitSizeNonCasted.other),
+                                                structure.typeLabel.isSigned,
+                                                fieldValue,
+                                                sort,
+                                            )
+                                        bitSizeNonCasted.variants.fold(initial) { acc, (guard, curSize) ->
+                                            mkIte(
+                                                guard,
+                                                trueBranch =
+                                                    bitSizeConstraint(
+                                                        mkSizeExpr(curSize),
+                                                        structure.typeLabel.isSigned,
+                                                        fieldValue,
+                                                        sort,
+                                                    ),
+                                                falseBranch = acc,
+                                            )
+                                        }
                                     }
-                                }
                             }
 
                         val cur =

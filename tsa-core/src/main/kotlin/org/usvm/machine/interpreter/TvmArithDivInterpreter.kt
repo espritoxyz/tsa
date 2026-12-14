@@ -103,6 +103,7 @@ import org.usvm.machine.TvmContext.TvmInt257Ext1Sort
 import org.usvm.machine.TvmContext.TvmInt257Ext256Sort
 import org.usvm.machine.TvmContext.TvmInt257Sort
 import org.usvm.machine.TvmStepScopeManager
+import org.usvm.machine.intblast.TvmDivisionRounding
 import org.usvm.machine.state.addInt
 import org.usvm.machine.state.checkIntegerOverflow
 import org.usvm.machine.state.checkOutOfRange
@@ -872,7 +873,7 @@ class TvmArithDivInterpreter(
         y: UExpr<S>,
     ): Pair<DivResult<S>, UExpr<S>> {
         val divc = makeDivc(x, y)
-        val modc = mkBvSubExpr(x, mkBvMulExpr(y, divc.value))
+        val modc = mkBvSubExpr(x, mkTvmMul(y, divc.value))
         return divc to modc
     }
 
@@ -886,7 +887,7 @@ class TvmArithDivInterpreter(
         y: UExpr<S>,
     ): Pair<DivResult<S>, UExpr<S>> {
         val divr = makeDivr(x, y)
-        val modr = mkBvSubExpr(x, mkBvMulExpr(y, divr.value))
+        val modr = mkBvSubExpr(x, mkTvmMul(y, divr.value))
         return divr to modr
     }
 
@@ -1210,7 +1211,7 @@ class TvmArithDivInterpreter(
             val xExtended = x.signedExtendBy256()
             val yExtended = y.signedExtendBy256()
             val zExtended = z.signedExtendBy256()
-            val mulExtended = mkBvMulExpr(xExtended, yExtended)
+            val mulExtended = mkTvmMul(xExtended, yExtended)
             val resultsExtended =
                 makeDivOrMod(mulExtended, zExtended)
                     ?: return null
@@ -1256,7 +1257,7 @@ class TvmArithDivInterpreter(
             val xExtended = x.signedExtendBy256()
             val yExtended = y.signedExtendBy256()
             val tExtended = t.signedExtendBy256()
-            val mulExtended = mkBvMulExpr(xExtended, yExtended)
+            val mulExtended = mkTvmMul(xExtended, yExtended)
             val resultsExtended =
                 makeDivX(mulExtended, tExtended)
                     ?: return null
@@ -1313,51 +1314,25 @@ fun <S : UBvSort> TvmContext.makeMod(
     y: UExpr<S>,
 ): UExpr<S> = mkTvmSignedMod(x, y)
 
+/**
+ * Division rounded towards +infinity.
+ */
 fun <S : UBvSort> TvmContext.makeDivc(
     x: UExpr<S>,
     y: UExpr<S>,
 ): DivResult<S> {
-    val zero = zeroValue.signExtendToSort(x.sort)
-    val one = oneValue.signExtendToSort(x.sort)
-
-    val isPositive = mkBvSignedLessExpr(x, zero) eq mkBvSignedLessExpr(y, zero)
-    val computedDiv = mkBvSignedDivExpr(x, y)
-    val computedMod = mkBvSignedModExpr(x, y)
-    val needToCorrect = isPositive and (computedMod neq zero)
-
-    val value =
-        mkIte(
-            needToCorrect,
-            trueBranch = { mkBvAddExpr(computedDiv, one) },
-            falseBranch = { computedDiv },
-        )
+    val value = mkTvmSignedDiv(x, y, TvmDivisionRounding.CEIL)
     return DivResult(value, mkBvDivNoOverflowExpr(x, y))
 }
 
+/**
+ * Division rounded to the nearest integer, halves are rounded towards +infinity.
+ */
 fun <S : UBvSort> TvmContext.makeDivr(
     x: UExpr<S>,
     y: UExpr<S>,
 ): DivResult<S> {
-    val zero = zeroValue.signExtendToSort(x.sort)
-    val two = twoValue.signExtendToSort(x.sort)
-
-    val isYPositive = mkBvSignedGreaterExpr(y, zero)
-    val absY =
-        mkIte(
-            isYPositive,
-            trueBranch = { y },
-            falseBranch = { mkBvNegationExpr(y) },
-        )
-    val computedMod = makeMod(x, absY)
-    val halfMod = makeDivc(absY, two).value
-    val chooseFloor = isYPositive xor mkBvSignedGreaterOrEqualExpr(computedMod, halfMod)
-
-    val value =
-        mkIte(
-            chooseFloor,
-            trueBranch = { makeDiv(x, y).value }, // floor
-            falseBranch = { makeDivc(x, y).value }, // ceil
-        )
+    val value = mkTvmSignedDiv(x, y, TvmDivisionRounding.NEAREST)
     return DivResult(value, mkBvDivNoOverflowExpr(x, y))
 }
 

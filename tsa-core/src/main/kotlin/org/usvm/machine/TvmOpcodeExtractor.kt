@@ -1,5 +1,6 @@
 package org.usvm.machine
 
+import mu.KLogging
 import org.ton.bytecode.MethodId
 import org.ton.bytecode.TsaContractCode
 import org.usvm.UExpr
@@ -106,7 +107,13 @@ class TvmOpcodeExtractor(
                         ?: run {
                             // get here if [value == random opcode] couldn't be satisfied (maybe due to unknown)
 
-                            opcodes += listPossibleOpcodes(this, value)
+                            val candidates = listPossibleOpcodes(this, value)
+                            logger.debug {
+                                "Opcode extraction: state ${state.id}, opcodes ${candidates.joinToString {
+                                    it.toHex()
+                                }}"
+                            }
+                            opcodes += candidates
 
                             return@loadOpcode null
                         }
@@ -153,6 +160,7 @@ class TvmOpcodeExtractor(
     ): List<BigInteger> =
         with(scope.ctx) {
             if (limit <= 0) {
+                logger.debug { "Opcode extraction: enumeration limit is exhausted, killing the state" }
                 scope.killCurrentState()
                 return emptyList()
             }
@@ -166,4 +174,10 @@ class TvmOpcodeExtractor(
 
             return listPossibleOpcodes(scope, value, limit - 1) + concreteValue.bigIntValue()
         }
+
+    private fun BigInteger.toHex(): String = "0x" + toString(16).padStart(opcodeLength / 4, '0')
+
+    companion object {
+        private val logger = object : KLogging() {}.logger
+    }
 }

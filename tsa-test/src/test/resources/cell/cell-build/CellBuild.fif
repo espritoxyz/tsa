@@ -18,6 +18,9 @@ PROGRAM{
   13 DECLMETHOD brefs_3
   14 DECLMETHOD store_with_refs
   15 DECLMETHOD btos
+  16 DECLMETHOD stir_negative
+  17 DECLMETHOD stir_positive
+  18 DECLMETHOD stir_min_value
 
   stsliceconst PROC:<{
     192 PUSHINT
@@ -213,6 +216,33 @@ PROGRAM{
     BTOS
     7 LDU
     HASHSU
+  }>
+
+  stir_negative PROC:<{
+    -1 PUSHINT
+    NEWC
+    8 STIR
+    ENDC
+    CTOS
+    8 LDI
+  }>
+
+  stir_positive PROC:<{
+    127 PUSHINT
+    NEWC
+    8 STIR
+    ENDC
+    CTOS
+    8 LDI
+  }>
+
+  stir_min_value PROC:<{
+    -128 PUSHINT
+    NEWC
+    8 STIR
+    ENDC
+    CTOS
+    8 LDI
   }>
 
 }END>c

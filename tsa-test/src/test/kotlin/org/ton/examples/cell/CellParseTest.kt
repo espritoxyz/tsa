@@ -13,6 +13,7 @@ class CellParseTest {
     private val splitFuncs: String = "/cell/parse/split.fc"
     private val cutfirstFunc: String = "/cell/parse/scutfirst.fc"
     private val skipfirst: String = "/cell/parse/sskipfirst.fc"
+    private val loadCoinsAllLengths: String = "/cell/parse/load_coins_all_lengths.fc"
 
     @Test
     fun cellParseTest() {
@@ -47,5 +48,10 @@ class CellParseTest {
     @Test
     fun `skip first functions`() {
         compareSymbolicAndConcreteResultsFunc(skipfirst, (0..8).toSet())
+    }
+
+    @Test
+    fun `load coins of all lengths`() {
+        compareSymbolicAndConcreteResultsFunc(loadCoinsAllLengths, (0..9).toSet())
     }
 }

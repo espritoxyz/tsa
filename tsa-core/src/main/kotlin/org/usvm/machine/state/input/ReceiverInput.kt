@@ -151,13 +151,18 @@ sealed class ReceiverInput(
 
         addBalanceSoftConstraints(scope)
 
-        return scope.assert(
+        var unknown = false
+        scope.assert(
             constraint,
             unsatBlock = {
                 error("Cannot assert recv_internal constraints")
             },
-            unknownBlock = { error("Unknown result while asserting recv_internal constraints") },
-        )
+            // UNKNOWN means that this symbolic receiver branch cannot be decided safely.
+            // Drop only this branch instead of aborting the whole replay analysis.
+            unknownBlock = { unknown = true },
+        ) ?: return null
+        if (unknown) return null
+        return Unit
     }
 
     private fun addBalanceSoftConstraints(scope: TvmStepScopeManager) {

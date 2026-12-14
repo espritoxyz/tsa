@@ -39,12 +39,6 @@ dependencies {
     }
 }
 
-val pathToSpec = File(rootProject.projectDir, "tvm-spec/cp0.json")
-
-tasks.processResources {
-    from(pathToSpec)
-}
-
 tasks.register("formatAndLintAll") {
     group = "formatting"
 

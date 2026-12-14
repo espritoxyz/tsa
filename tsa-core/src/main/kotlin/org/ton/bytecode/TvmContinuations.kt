@@ -123,6 +123,32 @@ data class TvmMethodReturnContinuation(
 }
 
 /**
+ * Exception handler installed by TRY.
+ *
+ * TVM itself has no call stack, but TSA tracks one (used, e.g., for message identifiers).
+ * When an exception is thrown inside methods called from the TRY body, the frames of these methods
+ * are never popped by a regular return. So, before jumping to [handler],
+ * the call stack is truncated back to [callStackDepth] (its size at the moment of TRY).
+ */
+data class TvmTryHandlerContinuation(
+    val handler: TvmContinuation,
+    val callStackDepth: Int,
+) : TvmContinuation {
+    override val savelist: TvmRegisterSavelist
+        get() = handler.savelist
+    override val stack: TvmStack?
+        get() = handler.stack
+    override val nargs: UInt?
+        get() = handler.nargs
+
+    override fun update(
+        newSavelist: TvmRegisterSavelist,
+        newStack: TvmStack?,
+        newNargs: UInt?,
+    ): TvmTryHandlerContinuation = copy(handler = handler.update(newSavelist, newStack, newNargs))
+}
+
+/**
  * A continuation used to count loop iterations using [TsaArtificialLoopEntranceInst]
  */
 data class TvmLoopEntranceContinuation(

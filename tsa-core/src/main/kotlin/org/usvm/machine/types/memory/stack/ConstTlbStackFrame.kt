@@ -36,6 +36,12 @@ data class ConstTlbStackFrame(
     override val path: PersistentList<Int>,
     override val leftTlbDepth: Int,
 ) : TlbStackFrame {
+    fun constantTailOrNull(): String? {
+        if (nextStruct != TlbStructure.Empty || offset !is KInterpretedValue<*>) return null
+        val start = offset.intValue()
+        return if (start in 0..data.length) data.substring(start) else null
+    }
+
     override fun <ReadResult> step(
         scope: TvmStepScopeManager,
         loadData: LimitedLoadData<ReadResult>,

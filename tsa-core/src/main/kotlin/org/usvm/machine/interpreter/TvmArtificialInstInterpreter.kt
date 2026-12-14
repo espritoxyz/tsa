@@ -208,12 +208,7 @@ class TvmArtificialInstInterpreter(
             val pushArgsOnStack: TvmState.() -> Unit? = {
                 val constructedMessageCells = head.content.toStackArgs()
                 val messageCounter = stmt.messageOrderNumber
-                val identifier = head.identifier
-                var hashCode = 0
-                if (identifier != null) {
-                    hashCode = identifier.hash()
-                    messageIdentifierMapping = messageIdentifierMapping.put(hashCode, identifier)
-                }
+                val hashCode = head.identifier?.hash() ?: 0
                 with(ctx) {
                     stack.addInt(hashCode.toBv257())
                     stack.addInt(messageCounter.toBv257())
@@ -904,6 +899,10 @@ class TvmArtificialInstInterpreter(
     ): TvmResult.TvmTerminalResult? {
         val isExceptional = ctx.tvmOptions.stopOnFirstError && computePhaseResult.isExceptional()
         this.isExceptional = isExceptional
+        if (isExceptional && actionPhaseResult != null) {
+            // The compute phase failed after COMMIT, and the committed actions were processed in the action phase.
+            return actionPhaseResult.takeIf { it.isExceptional() } ?: computePhaseResult
+        }
         if (isExceptional ||
             receivedMessage == null ||
             isTsaChecker ||
@@ -974,7 +973,10 @@ class TvmArtificialInstInterpreter(
             setBalance(leftBalance)
             val messagesWithDestinations = mutableListOf<ReceivedMessage.MessageFromOtherContract>()
             val newUnprocessedMessages = mutableListOf<Pair<ContractId, DispatchedMessageContent>>()
-            for ((receiverOrNull, messageContent) in messagesSent) {
+            for ((receiverOrNull, messageContent, identifier) in messagesSent) {
+                if (identifier != null) {
+                    messageIdentifierMapping = messageIdentifierMapping.put(identifier.hash(), identifier)
+                }
                 val msgStackArgs = messageContent.toStackArgs()
                 if (receiverOrNull == null) {
                     newUnprocessedMessages.add(currentContract to messageContent)

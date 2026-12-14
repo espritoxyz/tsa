@@ -1,5 +1,6 @@
 package org.usvm.machine.types
 
+import io.ksmt.expr.KInterpretedValue
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.persistentListOf
@@ -16,6 +17,7 @@ import org.usvm.api.writeField
 import org.usvm.isAllocated
 import org.usvm.isStatic
 import org.usvm.isTrue
+import org.usvm.logger
 import org.usvm.machine.TvmContext
 import org.usvm.machine.TvmStepScopeManager
 import org.usvm.machine.state.TvmState
@@ -286,11 +288,25 @@ class TvmReferenceToLabelMapper private constructor(
         }
         val tlbBuilder =
             builderLabels[builder.address]
-                ?: return
+                ?: return logMissingBuilderTlb(state, builder, cellRef)
         val newLabel = TlbCompositeLabel("artificial")
         newLabel.internalStructure = tlbBuilder.end(newLabel, state, cellRef)
         val cellInfo = TvmParameterInfo.DataCellInfo(newLabel)
         setAllocatedCellInfo(cellRef, cellInfo)
+    }
+
+    /**
+     * Cells with concrete data are not logged: their reads are concrete anyway.
+     */
+    private fun logMissingBuilderTlb(
+        state: TvmState,
+        builder: UConcreteHeapRef,
+        cellRef: UConcreteHeapRef,
+    ) {
+        val data = state.fieldManagers.cellDataFieldManager.readCellDataForBuilderOrAllocatedCell(state, builder)
+        if (data !is KInterpretedValue) {
+            logger.debug { "No TL-B structure for builder $builder: cell $cellRef is created without TL-B" }
+        }
     }
 
     private fun setAllocatedCellInfo(

@@ -546,7 +546,8 @@ class TsRenderer(
                         ".set(${renderTestValue(entry.key)}n, ${renderTestValue(entry.value)})"
                     }
 
-                "${dictInit}${dictStores.joinToString(separator = "")}"
+                // The value is the root cell of a non-empty dictionary (Hashmap, not HashmapE)
+                "beginCell().storeDictDirect(${dictInit}${dictStores.joinToString(separator = "")}).endCell()"
             }
             is TvmTestDataCellValue -> {
                 // TODO use loads
@@ -559,31 +560,13 @@ class TsRenderer(
                     ".storeUint($bitsValue, $bitsLength)".takeIf { bitsLength > 0 } ?: ""
                 }
 
+                // A dictionary ref is stored as its root cell: the Maybe bit of HashmapE, if any, is in the data,
+                // and the dictionary may also be a plain ref without it.
                 val storesBuilder = StringBuilder()
-                var bitsLeft = arg.data
-
-                arg.refs
-                    .map { it to renderTestValue(it) }
-                    .forEach { (ref, refValue) ->
-                        when (ref) {
-                            is TvmTestDataCellValue -> storesBuilder.append(".storeRef($refValue)")
-                            is TvmTestDictCellValue -> {
-                                val justConstructorIdx = bitsLeft.indexOfFirst { it == '1' }
-
-                                check(justConstructorIdx != -1) {
-                                    "Cell contains more dict refs than non-zero bits"
-                                }
-
-                                val bitsToStore = bitsLeft.take(justConstructorIdx)
-                                bitsLeft = bitsLeft.drop(justConstructorIdx + 1)
-
-                                storesBuilder.append(storeBits(bitsToStore))
-                                storesBuilder.append(".storeDict($refValue)")
-                            }
-                        }
-                    }
-
-                storesBuilder.append(storeBits(bitsLeft))
+                arg.refs.forEach { ref ->
+                    storesBuilder.append(".storeRef(${renderTestValue(ref)})")
+                }
+                storesBuilder.append(storeBits(arg.data))
 
                 "beginCell()$storesBuilder.endCell()"
             }

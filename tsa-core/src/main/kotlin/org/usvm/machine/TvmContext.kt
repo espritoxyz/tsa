@@ -30,6 +30,7 @@ import io.ksmt.sort.KBvSort
 import io.ksmt.sort.KSort
 import io.ksmt.utils.BvUtils.shiftLeft
 import io.ksmt.utils.BvUtils.toBigIntegerSigned
+import io.ksmt.utils.BvUtils.toBigIntegerUnsigned
 import io.ksmt.utils.asExpr
 import io.ksmt.utils.cast
 import io.ksmt.utils.powerOfTwo
@@ -52,6 +53,7 @@ import org.usvm.UHeapRef
 import org.usvm.UIteExpr
 import org.usvm.UMockSymbol
 import org.usvm.isTrue
+import org.usvm.machine.intblast.TvmDivisionRounding
 import org.usvm.machine.intblast.TvmMultiplication
 import org.usvm.machine.intblast.TvmSignedDivision
 import org.usvm.machine.intblast.TvmSignedModulo
@@ -179,28 +181,56 @@ class TvmContext(
         return null
     }
 
+    /**
+     * Like [distributeOverIte], but only when the distribution makes every resulting [op] simpler:
+     * an ITE argument is distributed only if all its leaves are concrete values.
+     *
+     * This is used for nonlinear operations (multiplication, division, modulo).
+     * Distributing them over an ITE with symbolic leaves (e.g. a value read from an input dictionary,
+     * which is an ITE over the dictionary entries) replaces one nonlinear term with one term per leaf,
+     * which makes the solver queries much heavier (and also blows up with every next operation).
+     * With concrete leaves, each resulting operation has a concrete operand, so it becomes linear.
+     */
+    private inline fun <Sort : KSort, R : KSort> distributeOverIteWithConcreteLeaves(
+        lhs: KExpr<Sort>,
+        rhs: KExpr<Sort>,
+        op: (KExpr<Sort>, KExpr<Sort>) -> KExpr<R>,
+    ): KExpr<R>? {
+        val lhsIsConcreteIte = lhs is KIteExpr && isIteWithConcreteLeaves(lhs)
+        val rhsIsConcreteIte = rhs is KIteExpr && isIteWithConcreteLeaves(rhs)
+        if (!lhsIsConcreteIte && !rhsIsConcreteIte) {
+            return null
+        }
+        return distributeOverIte(lhs, rhs, op)
+    }
+
     private val tvmSignedDivCache = mkAstInterner<TvmSignedDivision<*>>()
 
+    /**
+     * Signed division with [rounding] (see [TvmSignedDivision]).
+     */
     fun <Sort : UBvSort> mkTvmSignedDiv(
         lhs: UExpr<Sort>,
         rhs: UExpr<Sort>,
+        rounding: TvmDivisionRounding = TvmDivisionRounding.FLOOR,
     ): UExpr<Sort> {
         withSimplificationDepthGuard {
             if (lhs is KInterpretedValue && rhs is KInterpretedValue) {
-                return TvmSignedDivision.transformToBv(lhs, rhs)
+                return TvmSignedDivision.transformToBv(lhs, rhs, rounding)
             }
-            distributeOverIte(lhs, rhs, ::mkTvmSignedDiv)?.let { return it }
+            distributeOverIteWithConcreteLeaves(lhs, rhs) { l, r -> mkTvmSignedDiv(l, r, rounding) }?.let { return it }
         }
-        return mkTvmSignedDivNoSimplify(lhs, rhs)
+        return mkTvmSignedDivNoSimplify(lhs, rhs, rounding)
     }
 
     fun <Sort : UBvSort> mkTvmSignedDivNoSimplify(
         lhs: UExpr<Sort>,
         rhs: UExpr<Sort>,
+        rounding: TvmDivisionRounding = TvmDivisionRounding.FLOOR,
     ): TvmSignedDivision<Sort> =
         tvmSignedDivCache
             .createIfContextActive {
-                TvmSignedDivision(this, lhs, rhs, lhs.sort)
+                TvmSignedDivision(this, lhs, rhs, rounding, lhs.sort)
             }.cast()
 
     private val tvmMulCache = mkAstInterner<TvmMultiplication<*>>()
@@ -235,7 +265,7 @@ class TvmContext(
                 return lhs
             }
 
-            distributeOverIte(lhs, rhs, ::mkTvmMul)?.let { return it }
+            distributeOverIteWithConcreteLeaves(lhs, rhs, ::mkTvmMul)?.let { return it }
         }
 
         return mkTvmMulNoSimplify(lhs, rhs)
@@ -248,7 +278,7 @@ class TvmContext(
         rhs: UExpr<Sort>,
     ): UExpr<Sort> {
         withSimplificationDepthGuard {
-            distributeOverIte(lhs, rhs, ::mkTvmSignedMod)?.let { return it }
+            distributeOverIteWithConcreteLeaves(lhs, rhs, ::mkTvmSignedMod)?.let { return it }
         }
         return mkTvmSignedModNoSimplify(lhs, rhs)
     }
@@ -447,18 +477,107 @@ class TvmContext(
         arg1: KExpr<T>,
     ): KExpr<KBoolSort> {
         withSimplificationDepthGuard {
-            if (arg0 is KInterpretedValue &&
-                arg0.bigIntValue() == BigInteger.ZERO &&
-                arg1 is KBvZeroExtensionExpr &&
-                arg1.extensionSize > 0
-            ) {
-                return trueExpr
-            }
+            compareSignedWithZeroExtension(arg0, arg1)?.let { return it }
 
             distributeOverIte(arg0, arg1, ::mkBvSignedLessOrEqualExpr)?.let { return it }
         }
         return super.mkBvSignedLessOrEqualExpr(arg0, arg1)
     }
+
+    /**
+     * `zero_extend(k, x)` with `k > 0` lies in `[0, 2^n - 1]`, where `n` is the size of `x`.
+     * Signed `<=` therefore reduces to an unsigned comparison at the original width for
+     * equally wide operands or in-range constants. Out-of-range constants fold directly.
+     *
+     * Such comparisons appear a lot in the checks of values read with a symbolic length
+     * (e.g. a coins value is compared with a bound in every branch of the length),
+     * and most of the branches are decidable this way.
+     */
+    private fun <T : KBvSort> compareSignedWithZeroExtension(
+        arg0: KExpr<T>,
+        arg1: KExpr<T>,
+    ): KExpr<KBoolSort>? {
+        simplifySignedComparisonWithZeroExtensionAdd(arg0, arg1)?.let { return it }
+
+        if (arg0 is KBvZeroExtensionExpr &&
+            arg1 is KBvZeroExtensionExpr &&
+            arg0.extensionSize > 0 &&
+            arg1.extensionSize > 0 &&
+            arg0.value.sort == arg1.value.sort
+        ) {
+            return mkBvUnsignedLessOrEqualExpr(arg0.value, arg1.value)
+        }
+        if (arg0 is KInterpretedValue && arg1 is KBvZeroExtensionExpr && arg1.extensionSize > 0) {
+            // const <= zero_extend(x)
+            val value = arg0.bigIntValue()
+            if (value <= BigInteger.ZERO) {
+                return trueExpr
+            }
+            if (value > maxZeroExtensionValue(arg1)) {
+                return falseExpr
+            }
+            // Within the range of zero_extend(x), signed comparison is unsigned comparison
+            // of the original value. This removes the extension and the sign-flipped comparison
+            // from the solver formula instead of merely leaving the comparison in place.
+            return mkBvUnsignedLessOrEqualExpr(
+                mkBv(value, arg1.value.sort),
+                arg1.value,
+            )
+        }
+        if (arg1 is KInterpretedValue && arg0 is KBvZeroExtensionExpr && arg0.extensionSize > 0) {
+            // zero_extend(x) <= const
+            val value = arg1.bigIntValue()
+            if (value >= maxZeroExtensionValue(arg0)) {
+                return trueExpr
+            }
+            if (value < BigInteger.ZERO) {
+                return falseExpr
+            }
+            // Within the range of zero_extend(x), signed comparison is unsigned comparison
+            // of the original value.
+            return mkBvUnsignedLessOrEqualExpr(
+                arg0.value,
+                mkBv(value, arg0.value.sort),
+            )
+        }
+        return null
+    }
+
+    private fun <T : KBvSort> simplifySignedComparisonWithZeroExtensionAdd(
+        sum: KExpr<T>,
+        bound: KExpr<T>,
+    ): KExpr<KBoolSort>? {
+        if (sum !is KBvAddExpr || bound !is KInterpretedValue) return null
+        val (zeroExtended, offsetValue) =
+            when {
+                sum.arg0 is KBvZeroExtensionExpr && sum.arg1 is KBitVecValue ->
+                    sum.arg0 as KBvZeroExtensionExpr to sum.arg1
+                sum.arg1 is KBvZeroExtensionExpr && sum.arg0 is KBitVecValue ->
+                    sum.arg1 as KBvZeroExtensionExpr to sum.arg0
+                else -> return null
+            }
+        if (zeroExtended.extensionSize == 0) return null
+
+        val offset = offsetValue.bigIntValue()
+        val sourceMax = maxZeroExtensionValue(zeroExtended)
+        val targetMax = BigInteger.ONE.shiftLeft(sum.sort.sizeBits.toInt() - 1) - BigInteger.ONE
+        // The comparison is monotonic in the narrow operand only if the sum cannot wrap.
+        if (offset + sourceMax > targetMax) return null
+
+        val sourceLimit = bound.bigIntValue() - offset
+        if (sourceLimit < BigInteger.ZERO) return falseExpr
+        if (sourceLimit >= sourceMax) return trueExpr
+        return mkBvUnsignedLessOrEqualExpr(
+            zeroExtended.value,
+            mkBv(sourceLimit, zeroExtended.value.sort),
+        )
+    }
+
+    private fun maxZeroExtensionValue(expr: KBvZeroExtensionExpr): BigInteger =
+        BigInteger.ONE.shiftLeft(
+            expr.value.sort.sizeBits
+                .toInt(),
+        ) - BigInteger.ONE
 
     override fun <T : KBvSort> mkBvSignedLessExpr(
         arg0: KExpr<T>,
@@ -598,6 +717,12 @@ class TvmContext(
         arg: KExpr<T>,
         shift: KExpr<T>,
     ): KExpr<T> {
+        if (arg is KBvShiftLeftExpr && arg.shift == shift) {
+            val inner = arg.arg
+            // The inner right shift has already cleared the high bits that the left shift restores.
+            if (inner is KBvLogicalShiftRightExpr && inner.shift == shift) return inner
+        }
+
         if (shift is KInterpretedValue &&
             arg is KBvConcatExpr &&
             arg.arg1.sort.sizeBits
@@ -629,7 +754,41 @@ class TvmContext(
                 .zeroExtendToSort(arg.sort)
                 .uncheckedCast()
         }
+
+        // A shift by a choice of concrete amounts (e.g. a read of a field with a symbolic length):
+        // `arg >> ite(c, k1, k2)` -> `ite(c, arg >> k1, arg >> k2)`.
+        // Each resulting shift has a concrete amount, so the constraints can be int-blasted.
+        if (shift is KIteExpr && isIteWithConcreteLeaves(shift)) {
+            withSimplificationDepthGuard {
+                // the value and the amount depend on the same choice: distribute pairwise, without duplication
+                distributeOverMatchingIte(arg, shift, ::mkBvLogicalShiftRightExpr)?.let { return it }
+
+                return mkIte(
+                    shift.condition,
+                    mkBvLogicalShiftRightExpr(arg, shift.trueBranch),
+                    mkBvLogicalShiftRightExpr(arg, shift.falseBranch),
+                )
+            }
+        }
+
         return super.mkBvLogicalShiftRightExpr(arg, shift)
+    }
+
+    private fun isIteWithConcreteLeaves(expr: KExpr<*>): Boolean {
+        var leaves = 0
+        val stack = ArrayDeque<KExpr<*>>()
+        stack.addLast(expr)
+        while (stack.isNotEmpty()) {
+            val current = stack.removeLast()
+            if (current is KIteExpr<*>) {
+                stack.addLast(current.trueBranch)
+                stack.addLast(current.falseBranch)
+                continue
+            }
+            if (current !is KInterpretedValue<*>) return false
+            if (++leaves > MAX_CONCRETE_ITE_LEAVES) return false
+        }
+        return true
     }
 
     override fun <T : KBvSort> mkBvShiftLeftExpr(
@@ -677,6 +836,11 @@ class TvmContext(
                 mkBvExtractExpr(high = remainingHighBits - 1, low = 0, value = arg),
                 mkBv(0, concreteShiftBits.toUInt()),
             ).uncheckedCast()
+        }
+        // the value and the amount depend on the same choice (e.g. a field with a symbolic length):
+        // distribute pairwise, so that every resulting shift has a concrete amount
+        if (shift is KIteExpr && arg is KIteExpr && isIteWithConcreteLeaves(shift)) {
+            distributeOverMatchingIte(arg, shift, ::mkBvShiftLeftExpr)?.let { return it }
         }
         if (shift is KIteExpr && arg !is KIteExpr) {
             if (shift.trueBranch is KBitVecValue && shift.trueBranch.bigIntValue() < BigInteger.ZERO) {
@@ -1015,6 +1179,12 @@ class TvmContext(
             return mkEq(rhs, lhs)
         }
 
+        if (lhs is KBitVecValue && rhs is KBvZeroExtensionExpr && rhs.extensionSize > 0) {
+            val value = lhs.toBigIntegerUnsigned()
+            if (value > maxZeroExtensionValue(rhs)) return falseExpr
+            return mkEq(mkBv(value, rhs.value.sort), rhs.value, order)
+        }
+
         if (lhs is KBitVecValue && rhs is KBvConcatExpr && rhs.arg1 is KBitVecValue) {
             val border =
                 rhs.arg1.sort.sizeBits
@@ -1159,6 +1329,9 @@ class TvmContext(
 
     companion object {
         private const val MAX_SIMPLIFICATION_DEPTH = 500
+
+        // a shift by an ITE is distributed only for small ITEs with concrete leaves, to keep the expression size bounded
+        private const val MAX_CONCRETE_ITE_LEAVES = 32
         private const val MAX_CONCRETE_ITE_VALUES = 16
         private const val MAX_CONCRETE_ITE_NODES = 64
 

@@ -1,0 +1,9 @@
+Change in tsa-core/src/main/kotlin/org/usvm/machine/interpreter/TvmInterpreter.kt,
+`visitDictControlFlowInst`: handle DICTIGETJMP like DICTIGETJMPZ.
+
++import org.ton.bytecode.TvmDictSpecialDictigetjmpInst
+ import org.ton.bytecode.TvmDictSpecialDictigetjmpzInst
+...
+         when (stmt) {
+-            is TvmDictSpecialDictigetjmpzInst -> {
++            is TvmDictSpecialDictigetjmpzInst, is TvmDictSpecialDictigetjmpInst -> {

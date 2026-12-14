@@ -65,7 +65,7 @@ class TvmBvNonRecursiveTransformer(
     override fun <Sort : KBvSort> transform(expr: TvmSignedDivision<Sort>): UExpr<Sort> {
         visitedHardExpression = true
         return transformExprAfterTransformed(expr, expr.lhs, expr.rhs) { l, r ->
-            TvmSignedDivision.transformToBv(l, r)
+            TvmSignedDivision.transformToBv(l, r, expr.rounding)
         }
     }
 

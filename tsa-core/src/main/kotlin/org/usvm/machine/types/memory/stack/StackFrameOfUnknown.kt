@@ -60,13 +60,13 @@ data class StackFrameOfUnknown(
                 scope.calcOnState {
                     fieldManagers.cellDataFieldManager.inferenceManager
                 }
-            val inferredStruct = inferenceManager.getInferredStruct(loadData.cellRef, path)
+            // The stack belongs to a slice, while the inferred structure belongs to a cell. When the slice data is
+            // an ITE of several cells, a frame with offset made by a raw read of one cell is also stepped for
+            // the other cells, some of which may have an inferred structure. It cannot be used after the offset.
+            val inferredStruct =
+                inferenceManager.getInferredStruct(loadData.cellRef, path).takeIf { !hasOffset }
 
             if (inferredStruct != null) {
-                check(!hasOffset) {
-                    "Unexpected offset in StackFrameOfUnknown"
-                }
-
                 val nextFrame =
                     buildFrameForStructure(ctx, inferredStruct, path.add(TlbStructure.Unknown.id), leftTlbDepth)
                         ?: error("Unexpected null frame")

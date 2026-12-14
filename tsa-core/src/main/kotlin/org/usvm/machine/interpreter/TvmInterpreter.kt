@@ -326,6 +326,7 @@ import org.usvm.machine.state.input.ReceiverInput
 import org.usvm.machine.state.input.RecvExternalInput
 import org.usvm.machine.state.input.RecvInternalInput
 import org.usvm.machine.state.input.TvmStackInput
+import org.usvm.machine.state.isFailureAfterCommitInComputePhase
 import org.usvm.machine.state.jumpToContinuation
 import org.usvm.machine.state.killCurrentState
 import org.usvm.machine.state.lastStmt
@@ -864,7 +865,10 @@ class TvmInterpreter(
 
         val initialGasUsage = state.gasUsageHistory
 
-        val allowFailures = state.allowFailures && !ctx.tvmOptions.excludeExecutionsWithFailures
+        // a failure after COMMIT changes the contract state, so it is kept even if failures are forbidden
+        val allowFailures =
+            (state.allowFailures || state.isFailureAfterCommitInComputePhase(contractsCode)) &&
+                !ctx.tvmOptions.excludeExecutionsWithFailures
 
         if (stmt is TsaArtificialPostprocessInst) {
             val newStates = postProcessState(state)
@@ -2558,6 +2562,22 @@ class TvmInterpreter(
         if (slice1 == null || slice2 == null) {
             scope.doWithState(throwTypeCheckError)
             return
+        }
+
+        val (length1, length2) =
+            scope.calcOnState {
+                getSliceRemainingBitsCount(slice1) to getSliceRemainingBitsCount(slice2)
+            }
+        if ((length1 is KBitVecValue<*>) != (length2 is KBitVecValue<*>)) {
+            // Different lengths already prove inequality, without materializing either cell's data.
+            scope.fork(
+                length1 eq length2,
+                falseStateIsExceptional = false,
+                blockOnFalseState = {
+                    stack.addInt(falseExpr.toBv257Bool())
+                    newStmt(stmt.nextStmt())
+                },
+            ) ?: return
         }
 
         val constraint =

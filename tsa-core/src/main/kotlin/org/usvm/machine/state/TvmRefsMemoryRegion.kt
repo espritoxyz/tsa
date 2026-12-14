@@ -177,7 +177,8 @@ class TvmRefsMemoryRegion<LValue, KeySort : USort, ValueSort : USort>(
             when (node) {
                 is TvmRefsRegionPinpointUpdateNode<KeySort, ValueSort> -> {
                     node.values.entries.forEach { (nodeKey, value) ->
-                        val nodeIncludesKey = mkAnd(mkEq(key, nodeKey), node.guard)
+                        val keyMatches = mkEq(key, nodeKey)
+                        val nodeIncludesKey = if (node.guard.isTrue) keyMatches else mkAnd(keyMatches, node.guard)
                         if (nodeIncludesKey.isTrue) {
                             return value
                         }
@@ -186,7 +187,8 @@ class TvmRefsMemoryRegion<LValue, KeySort : USort, ValueSort : USort>(
                     val prevValue = readPrevRefValue(node, key, readingFromInputRef, valueInfo)
 
                     node.values.entries.fold(prevValue) { acc, (nodeKey, value) ->
-                        val nodeIncludesKey = mkAnd(mkEq(key, nodeKey), node.guard)
+                        val keyMatches = mkEq(key, nodeKey)
+                        val nodeIncludesKey = if (node.guard.isTrue) keyMatches else mkAnd(keyMatches, node.guard)
                         mkIte(
                             condition = nodeIncludesKey,
                             trueBranch = value,

@@ -1,0 +1,20 @@
+#include "../../../imports/stdlib.fc";
+
+;; Sends a message with a concrete body and a value that is less than the forward fee
+;; (the lump price alone is 400000 nanotons). The fees are paid from the message value (mode 0),
+;; so the action phase cannot succeed.
+() recv_internal(int my_balance, int msg_value, cell in_msg_full, slice msg_body) impure {
+    cell body = begin_cell()
+        .store_uint(0, 6)
+        .end_cell();
+
+    cell msg = begin_cell()
+        .store_uint(0x10, 6)
+        .store_slice("EQD9ONCYURxDAV4CzRhc_Kw77_-omip_INZUQGOKlHW523p1"a)
+        .store_coins(1000)
+        .store_uint(1, 1 + 4 + 4 + 64 + 32 + 1 + 1) ;; default message headers, body as a reference
+        .store_ref(body)
+        .end_cell();
+
+    send_raw_message(msg, 0);
+}

@@ -1,0 +1,17 @@
+#include "../imports/stdlib.fc";
+
+() recv_internal(slice body) impure {
+    slice expected = begin_cell().store_uint(18, 8).end_cell().begin_parse();
+    int equal = equal_slice_bits(body, expected);
+    int length = body.slice_bits();
+    int value = body~load_uint(8);
+    if (length != 8) {
+        throw_if(400, equal);
+        throw(500);
+    }
+    throw_unless(401, equal == (value == 18));
+    if (equal) {
+        throw(501);
+    }
+    throw(502);
+}

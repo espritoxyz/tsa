@@ -1,0 +1,32 @@
+"../../fiftstdlib/Fift.fif" include
+"../../fiftstdlib/Asm.fif" include
+
+// The same as `}END>c`, but the method selector uses DICTIGETJMP instead of DICTIGETJMPZ:
+// for a missing method id, it pushes nothing back.
+Asm definitions
+{ }END <{ SETCP0 swap @procdictkeylen DICTPUSHCONST DICTIGETJMP 11 THROWARG }> b> } : }END-JMP>c
+Fift definitions
+
+PROGRAM{
+  0 DECLMETHOD existing_method
+  1 DECLMETHOD call_existing_method
+  2 DECLMETHOD call_missing_method
+
+  existing_method PROC:<{
+    7 PUSHINT
+  }>
+
+  call_existing_method PROC:<{
+    42 PUSHINT
+    0 PUSHINT
+    c3 PUSH
+    EXECUTE
+  }>
+
+  call_missing_method PROC:<{
+    42 PUSHINT
+    100 PUSHINT
+    c3 PUSH
+    EXECUTE
+  }>
+}END-JMP>c

@@ -1,0 +1,73 @@
+#include "../../imports/stdlib.fc";
+
+;; Reads coins of every byte length (0..15), with and without a data offset before them,
+;; and checks the value and the remaining bits.
+
+int read_coins(int value, int prefix_bits) method_id (100) {
+    var s = begin_cell()
+        .store_uint(5, prefix_bits)
+        .store_coins(value)
+        .store_uint(3, 7)
+        .end_cell()
+        .begin_parse();
+    s~skip_bits(prefix_bits);
+    int coins = s~load_coins();
+    int tail = s~load_uint(7);
+    return coins * 1000 + tail * 10 + s.slice_bits();
+}
+
+int coins_max(int bytes) method_id (101) {
+    return (1 << (bytes * 8)) - 1;
+}
+
+(int) test0() impure method_id (0) {
+    return read_coins(0, 0);
+}
+
+(int) test1() impure method_id (1) {
+    return read_coins(1, 0);
+}
+
+(int) test2() impure method_id (2) {
+    return read_coins(0x1234, 3);
+}
+
+(int) test3() impure method_id (3) {
+    return read_coins(coins_max(3), 11);
+}
+
+(int) test4() impure method_id (4) {
+    return read_coins(coins_max(4) - 7, 1);
+}
+
+(int) test5() impure method_id (5) {
+    return read_coins(coins_max(7), 5);
+}
+
+(int) test6() impure method_id (6) {
+    return read_coins(coins_max(8), 0);
+}
+
+(int) test7() impure method_id (7) {
+    return read_coins(coins_max(12) - 1, 9);
+}
+
+(int) test8() impure method_id (8) {
+    return read_coins(coins_max(15), 13);
+}
+
+(int) test9() impure method_id (9) {
+    ;; several coins one after another
+    var s = begin_cell()
+        .store_coins(1)
+        .store_coins(coins_max(9))
+        .store_coins(0)
+        .store_coins(0x10000)
+        .end_cell()
+        .begin_parse();
+    int a = s~load_coins();
+    int b = s~load_coins();
+    int c = s~load_coins();
+    int d = s~load_coins();
+    return ((a + b) * 7 + c) * 11 + d + s.slice_bits();
+}
