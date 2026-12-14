@@ -49,6 +49,8 @@ import org.usvm.machine.TvmSizeSort
 import org.usvm.machine.TvmStepScopeManager
 import org.usvm.machine.intValue
 import org.usvm.machine.maxUnsignedValue
+import org.usvm.machine.slicing.checkSliced
+import org.usvm.machine.slicing.forkMulti
 import org.usvm.machine.state.TvmStack.TvmStackIntValue
 import org.usvm.machine.state.TvmStack.TvmStackTupleValueConcreteNew
 import org.usvm.machine.state.hash.TvmSymbolicHashSymbol
@@ -74,7 +76,6 @@ import org.usvm.machine.types.TvmSliceType
 import org.usvm.machine.types.TvmType
 import org.usvm.machine.types.asCellRef
 import org.usvm.machine.types.getPossibleTypes
-import org.usvm.machine.types.wrap
 import org.usvm.memory.GuardedExpr
 import org.usvm.memory.foldHeapRef
 import org.usvm.mkSizeAddExpr
@@ -189,10 +190,7 @@ fun TvmState.ensureSymbolicBuilderInitialized(ref: UHeapRef) = ensureSymbolicRef
  */
 fun TvmStepScopeManager.assertIfSat(constraint: UBoolExpr): Boolean {
     val originalState = calcOnState { this }
-    val (stateWithConstraint) = originalState.ctx.statesForkProvider.forkMulti(originalState, listOf(constraint))
-    stateWithConstraint?.let {
-        it.models = it.models.map { it.wrap(ctx) }
-    }
+    val (stateWithConstraint) = originalState.forkMulti(listOf(constraint))
     return stateWithConstraint != null
 }
 
@@ -936,10 +934,19 @@ fun TvmState.applySoftConstraints() {
         return
     }
 
-    val solver = ctx.solver<TvmType>()
-    when (val solverResult = solver.checkWithSoftConstraints(pathConstraints, softConstraints)) {
+    // the models satisfy the path constraints, so only the slice related to the soft constraints is solved
+    val solverResult =
+        pathConstraints.checkSliced(
+            ctx,
+            tvmModels.firstOrNull(),
+            newConstraints = emptyList(),
+            seeds = softConstraints,
+        ) {
+            ctx.solver<TvmType>().checkWithSoftConstraints(it, softConstraints)
+        }
+    when (solverResult) {
         is USatResult -> {
-            models = listOf(solverResult.model.wrap(ctx))
+            models = listOf(solverResult.model)
         }
 
         is UUnsatResult -> {

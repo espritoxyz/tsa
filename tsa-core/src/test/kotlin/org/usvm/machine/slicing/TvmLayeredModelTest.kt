@@ -55,7 +55,7 @@ class TvmLayeredModelTest {
             val sum = mkBvAddExpr(x, y)
             val pc = pathConstraints(mkBvSignedGreaterExpr(sum, number(0)), mkBvSignedGreaterExpr(z, number(5)))
 
-            val slice = pc.sliceRelatedTo(this, mkBvSignedLessExpr(x, number(10)))
+            val slice = pc.sliceRelatedTo(this, listOf(mkBvSignedLessExpr(x, number(10))))
 
             assertEquals(setOf(TvmSymbolKey.Mock(x), TvmSymbolKey.Mock(y)), slice?.symbols)
             assertTrue(slice!!.constraints.none { collectSymbolKeys(this, it)!!.contains(TvmSymbolKey.Mock(z)) })
@@ -71,16 +71,16 @@ class TvmLayeredModelTest {
 
             val newConstraint = mkBvSignedLessExpr(x, mkBvNegationExpr(number(3)))
             val pc = pathConstraints(zConstraint, xConstraint)
-            val slice = pc.sliceRelatedTo(this, newConstraint)
+            val slice = pc.sliceRelatedTo(this, listOf(newConstraint))
             assertEquals(setOf(TvmSymbolKey.Mock(x)), slice?.symbols)
 
             // the slice alone is UNSAT here: x > 0 and x < -3
-            val sliced = solver.check(pc.withTvmConstraints(slice!!.constraints))
+            val sliced = solver.check(pc.withTvmConstraints(slice!!.constraints + newConstraint))
             assertTrue(sliced !is USatResult<*>)
 
             val relaxedPc = pathConstraints(zConstraint)
-            val relaxedSlice = relaxedPc.sliceRelatedTo(this, newConstraint)!!
-            val newModel = solve(relaxedPc.withTvmConstraints(relaxedSlice.constraints))
+            val relaxedSlice = relaxedPc.sliceRelatedTo(this, listOf(newConstraint))!!
+            val newModel = solve(relaxedPc.withTvmConstraints(relaxedSlice.constraints + newConstraint))
             val combined = oldModel.combinedWith(this, newModel, relaxedSlice.symbols)
 
             assertEquals(oldZ, combined.eval(z))

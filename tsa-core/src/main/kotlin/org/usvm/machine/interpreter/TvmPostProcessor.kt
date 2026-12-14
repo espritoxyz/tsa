@@ -18,6 +18,7 @@ import org.usvm.machine.TvmContext
 import org.usvm.machine.TvmContext.TvmInt257Sort
 import org.usvm.machine.TvmStepScopeManager
 import org.usvm.machine.intblast.TvmBvTransformer
+import org.usvm.machine.slicing.checkSliced
 import org.usvm.machine.state.DataSizeInfo
 import org.usvm.machine.state.TsaAccountIdSymbol
 import org.usvm.machine.state.TvmSignatureCheck
@@ -36,7 +37,6 @@ import org.usvm.machine.state.messages.calculateNumberOfUniqueCells
 import org.usvm.machine.state.readCellRef
 import org.usvm.machine.state.slicesDataBitsAreEqual
 import org.usvm.machine.types.TvmType
-import org.usvm.machine.types.wrap
 import org.usvm.mkSizeExpr
 import org.usvm.solver.USatResult
 import org.usvm.test.resolver.TvmTestAuthValue
@@ -95,16 +95,22 @@ class TvmPostProcessor(
                     logger.debug("Contradicting constraints after hashEqualityTransformer")
                     return null
                 }
-                val someCurrentModel = state.models.first()
+                val someCurrentModel = state.tvmModels.first()
+                val violatedConstraints =
+                    newPathConstraints
+                        .tvmConstraintsSequence()
+                        .filterNot { someCurrentModel.eval(it).isTrue }
+                        .toList()
                 val newModel =
-                    if (newPathConstraints.tvmConstraintsSequence().all {
-                            someCurrentModel.eval(it).isTrue
-                        }
-                    ) {
+                    if (violatedConstraints.isEmpty()) {
                         someCurrentModel
                     } else {
-                        val solverResult = solver<TvmType>().check(newPathConstraints)
-                        (solverResult as? USatResult)?.model?.wrap(ctx)
+                        // the model satisfies all the other constraints, so only the slice of the violated ones is solved
+                        val solverResult =
+                            newPathConstraints.checkSliced(ctx, someCurrentModel, violatedConstraints) {
+                                solver<TvmType>().check(it)
+                            }
+                        (solverResult as? USatResult)?.model
                             ?: run {
                                 logger.debug {
                                     "Cannot get model after hashEqualityTransformer (solver result: $solverResult)"

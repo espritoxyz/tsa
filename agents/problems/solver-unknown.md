@@ -81,8 +81,12 @@ check there before tuning Z3 again.
 
 ## Constraint slicing
 
-`TvmStepScope.assert` and `checkSat` (`TvmStepScopeManager.kt`, `checkSlicedFirst`) first send the solver only the
-slice of the path related to the new constraint: the constraints connected to it by shared free values, directly
+Every solver check of a state with new constraints goes through `checkSliced` (`slicing/TvmSlicedCheck.kt`):
+`TvmStepScope.assert`, `checkSat` and `fork*` (via `checkWithNewConstraint`), `doWithConditions` and `assertIfSat`
+(via the TSA `forkMulti`, which replaces `WithSolverStateForker.forkMulti` of USVM), `applySoftConstraints`, and the
+re-check after hash equalities are resolved in `TvmPostProcessor` (seeded by the constraints the old model
+violates). Only the initial state is solved whole. `checkSliced` first sends the solver only the
+slice of the path related to the new constraints: the constraints connected to them by shared free values, directly
 or through other constraints (`sliceRelatedTo` in `slicing/TvmConstraintSlice.kt`), plus all type and reference
 equality constraints. UNSAT of the slice is UNSAT of the path. A model of the slice is combined with the state's
 model (`TvmModel.combinedWith` in `slicing/TvmLayeredModel.kt`): registers, mocks and input fields keyed by
