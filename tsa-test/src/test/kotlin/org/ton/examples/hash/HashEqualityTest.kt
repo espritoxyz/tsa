@@ -30,6 +30,7 @@ class HashEqualityTest {
     private val hashEqConcretePath = "/hash/hash_eq_concrete.fc"
     private val hashSha256EqPath = "/hash/hash_sha256_eq.fc"
     private val hashSha256EqSymbolicRefPath = "/hash/hash_sha256_eq_symbolic_ref.fc"
+    private val hashSha256EqLongRepresentationPath = "/hash/hash_sha256_eq_long_representation.fc"
 
     private val drainWithStateInitChecker = "/hash/drain-check/drain_checker_stateinit.fc"
     private val vulnerableContract = "/hash/drain-check/vulnerable.fc"
@@ -145,6 +146,19 @@ class HashEqualityTest {
         tests.assertPropertiesFound(hasExitCode(111))
         tests.assertInvariantHolds(doesNotEndWithExitCode(112))
         tests.assertPropertiesFound(hasExitCode(116))
+    }
+
+    @Test
+    fun `test sha256 and hash of cell with representation longer than slice`() {
+        val tests =
+            funcCompileAndAnalyzeAllMethods(
+                extractResource(hashSha256EqLongRepresentationPath),
+                tvmOptions = tvmOptions,
+                methodWhiteList = setOf(TvmContext.RECEIVE_INTERNAL_ID),
+            ).single()
+
+        tests.assertPropertiesFound(hasExitCode(116))
+        tests.assertInvariantHolds(doesNotEndWithExitCode(111))
     }
 
     @Test

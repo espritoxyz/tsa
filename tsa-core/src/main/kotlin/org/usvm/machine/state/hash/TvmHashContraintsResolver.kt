@@ -382,15 +382,15 @@ class TvmHashConstraintsResolver(
             }
         }
 
-        private fun findSha256Ref(expr: UExpr<*>): UConcreteHeapRef? {
-            val address =
-                state.refToSha256.entries
-                    .singleOrNull { (_, sha256) ->
-                        require(sha256 is KBvZeroExtensionExpr)
-                        sha256.value == expr
-                    }?.key ?: return null
-            return ctx.mkConcreteHeapRef(address)
+        private val sha256SymbolToAddress by lazy {
+            state.refToSha256.entries.associate { (address, sha256) ->
+                require(sha256 is KBvZeroExtensionExpr)
+                sha256.value to address
+            }
         }
+
+        private fun findSha256Ref(expr: UExpr<*>): UConcreteHeapRef? =
+            sha256SymbolToAddress[expr]?.let { ctx.mkConcreteHeapRef(it) }
 
         /**
          * See https://docs.ton.org/foundations/serialization/cells#standard-cell-representation-and-its-hash
@@ -423,7 +423,10 @@ class TvmHashConstraintsResolver(
                         null
                     } else {
                         scope.preloadDataBitsFromCellWithoutChecks(cell, mkSizeExpr(0), dataBits)
-                            ?: return null
+                            ?: run {
+                                stateWasKilled = true
+                                return null
+                            }
                     }
                 val frontPaddedData =
                     if (dataBits % 8 == 0) {
@@ -470,7 +473,12 @@ class TvmHashConstraintsResolver(
                 } else {
                     return null
                 }
-            val input = scope.preloadDataBitsFromCellWithoutChecks(cell, offset, expectedBits) ?: return null
+            val input =
+                scope.preloadDataBitsFromCellWithoutChecks(cell, offset, expectedBits)
+                    ?: run {
+                        stateWasKilled = true
+                        return null
+                    }
             return input to remainingBits
         }
 
@@ -486,12 +494,19 @@ class TvmHashConstraintsResolver(
             val representation =
                 buildLevelZeroCellRepresentation(hash.ref)
                     ?: return null
+            val representationBits = representation.sort.sizeBits.toInt()
+            // a single slice or builder cannot hold the representation, so sha256 of it cannot be this hash
+            if (representationBits > TvmContext.MAX_DATA_LENGTH) {
+                return ctx.falseExpr
+            }
             val (input, inputLength) =
-                readSha256InputString(sha256Ref, representation.sort.sizeBits.toInt())
+                readSha256InputString(sha256Ref, representationBits)
                     ?: return null
-            val representationEquality = ctx.mkEq(input, representation)
-            val lengthCondition = with(ctx) { inputLength eq mkSizeExpr(representation.sort.sizeBits.toInt()) }
-            return ctx.mkAnd(lengthCondition, representationEquality)
+            return with(ctx) {
+                val isOrdinaryCell = mkNot(state.fieldManagers.cellExoticFieldManager.readCellIsExotic(state, hash.ref))
+                val lengthCondition = inputLength eq mkSizeExpr(representationBits)
+                mkAnd(isOrdinaryCell, lengthCondition, mkEq(input, representation))
+            }
         }
 
         private fun tryRewriteHashEquality(
