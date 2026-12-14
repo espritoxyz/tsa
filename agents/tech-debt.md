@@ -19,23 +19,28 @@ Rules:
 
 ## Exotic cells of input data have no format constraints
 
-- **Priority.** High: wrong tests, and `AuthByCodeTests` is disabled because of it.
+- **Priority.** High: wrong tests, and several tests are disabled because of it (see the list below).
 - **What.** The `isExotic` field of a symbolic input cell is a free boolean, and nothing ties the data of a cell
   with `isExotic = true` to the format of an exotic cell: the first byte is the type (1 pruned branch, 2 library
   reference, 3 Merkle proof, 4 Merkle update), and the length of the data and the refs depend on the type. A model
   can therefore contain an exotic cell with arbitrary data, and building it for a test fails with
   `Cell type mismatch, expected: LIBRARY_REFERENCE 2, actual: -128` (or `MERKLE_UPDATE 4`) in
   `transformTestDataCellIntoCell`.
-- **Effect.** Seen in `TvmPostProcessor.enumerateAuthValues`: to exclude an already found authorized code the
-  solver may make one of its cells exotic instead of changing the code. Fixing the kind of every cell of the found
-  code (`codeCellKindsAreFixed`) closes the direct case, but in a later iteration the solver still picks an exotic
-  code cell with data of a wrong format. It happens more often when the solver gets small queries (the constraint
-  slicing in `TvmStepScope`), about one run of `AuthByCodeTests` in five.
+- **Effect.** Seen in `TvmPostProcessor.enumerateAuthValues`. The `code` and `data` cells of the symbolic
+  `StateInit` in `generateSymbolicAuthCheckAddress` are created with `mightBeExotic = true`, so whenever the
+  enumeration switches to an authorized code, the solver may choose an exotic `code` cell. To exclude an already
+  found authorized code it may also make one of its cells exotic instead of changing the code. Fixing the kind of
+  every cell of the found code (`codeCellKindsAreFixed`) closes only the second case. It happens more often when the
+  solver gets small queries (the constraint slicing, `slicing/TvmSlicedCheck.kt`): about one run of
+  `AuthByCodeTests` in five, about every second run of `AuthorizationWhitelistTest.jetton authorization`.
   `TvmTestStateResolver.resolveIsExotic` resolves an unconstrained `isExotic` as `false`, which hides the problem
   only when the field does not occur in the path constraints.
 - **Why not done.** Needs constraints on the format of exotic cells wherever `isExotic` of an input cell can be
   `true`, or an explicit decision where exotic input cells are allowed at all; out of scope of the solver work.
-- **Unblocked by.** No external blocker. When fixed, remove `@Ignore` from `AuthByCodeTests`.
+- **Unblocked by.** No external blocker.
+- **Disabled tests to enable when fixed** (remove `@Ignore`, run each several times: the failure is flaky):
+  - `AuthByCodeTests` (the whole class, `tsa-test/.../checkers/AuthByCodeTests.kt`);
+  - `AuthorizationWhitelistTest.jetton authorization` (`tsa-test/.../checkers/AuthorizationWhitelistTest.kt`).
 
 ## Gas limit is not modeled
 
