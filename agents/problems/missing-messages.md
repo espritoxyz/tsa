@@ -132,29 +132,16 @@ Rebuild the CLI jar (`./gradlew :tsa-cli:shadowJar`) before rerunning. Remove th
 
 ## Known limitations
 
-- **The call stack is not unwound on exceptions.**
-  - `TvmExceptionsTryInst` saves only `c0`/`c2` into the handler continuation.
-  - On a throw, `setFailure` jumps to `c2` (`TsaArtificialJmpToContInst`) without popping the
-    `callStack` frames pushed by `CALLDICT` inside the `TRY` body. Only `doMethodReturnJump` pops frames.
-  - As a result, a `SENDRAWMSG` in a catch handler or after it gets extra frames in its callstack, and
-    one send site produces several different `MsgIdentifier` hashes.
-  - Fix location: remember the call stack depth when `TRY` creates the handler and truncate to it
-    when jumping to the handler (`TvmExceptionsInterpreter`, `TvmContinuationUtils.kt`). `TRYARGS`
-    is not interpreted yet; when it is added, it needs the same treatment.
+- **`TRYARGS` does not unwind the call stack.** `TRY` wraps its handler in `TvmTryHandlerContinuation`,
+  which truncates `callStack` to its depth at `TRY` before the handler runs (`doTryHandlerJump` in
+  `TvmContinuationUtils.kt`); otherwise frames of methods called in the `TRY` body would stay, and a send in
+  or after the handler would get a different `MsgIdentifier`. `TRYARGS` is not interpreted yet; when it is
+  added, it must create the same wrapper.
 - **External-out (log) messages break action parsing.**
   - `parseMessageInfo` asserts that the first tag bit is `0` (`int_msg_info`).
   - An `ext_out_msg_info$11` action (for example a log emitted with `addr_none` destination) makes
     the assertion UNSAT, and the state dies in the action phase. Messages sent in the same transaction
     are lost with it.
   - Fix location: `TvmTransactionInterpreter.parseMessageInfo` / `parseAndPreprocessMessageAction`.
-- **Failures after `COMMIT` are dropped by `tsa_forbid_failures`.**
-  - `COMMIT` stores `c4`/`c5` in `lastCommitedStateOfContracts` (`TvmGasInterpreter`), and TON
-    performs the committed actions even when the compute phase later fails.
-  - Inside the assumption scope, however, the exceptional state is filtered at the throwing step
-    (`allowFailures` in `TvmInterpreter.step`, `TvmStepScopeManager.stepResult`), so those committed sends
-    never reach `on_out_message`.
-  - Fix location: the `allowFailures` computation in `TvmInterpreter.step` (allow failures of the
-    analyzed contract's compute phase after an explicit `COMMIT`). Document the change in
-    `docs/reference/checker-functions.md`.
 - `callstackCounter` is not rolled back. Two sends from the same callstack in one execution differ
   only by `timesCallStackWasSeen`, so their order matters for the ID.

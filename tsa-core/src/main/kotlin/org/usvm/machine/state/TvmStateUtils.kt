@@ -376,8 +376,9 @@ fun TvmState.assertType(
 
 fun TvmState.extractFullCellIfItIsConcrete(ref: UConcreteHeapRef): Cell? =
     with(ctx) {
-        // other types (e.g. dictionaries) do not store their content in the data fields read below
-        if (!ref.isAllocated || getPossibleTypes(ref).any { it != TvmDataCellType && it != TvmBuilderType }) {
+        // the data fields of other refs (e.g. allocated dictionaries) do not describe their content
+        val type = getPossibleTypes(ref).singleOrNull()
+        if (!ref.isAllocated || (type != TvmDataCellType && type != TvmBuilderType)) {
             return null
         }
 
@@ -682,6 +683,36 @@ private fun buildEmptyMessageParams(state: TvmState) =
             ),
         ),
     )
+
+/**
+ * Whether the current contract handles a received message, executed COMMIT and then
+ * failed (or may fail) in the compute phase.
+ *
+ * In TON, such a compute phase is successful: the committed actions are processed in the action phase and
+ * the committed data becomes the new contract state. So the execution changes the contract state,
+ * and its failure must be kept even if failures are forbidden (see `tsa_forbid_failures`).
+ *
+ * Failures in the action phase are not covered: they roll back the contract state.
+ */
+fun TvmState.isFailureAfterCommitInComputePhase(contractsCode: List<TsaContractCode>): Boolean {
+    if (receivedMessage == null || contractsCode[currentContract].isContractWithTSACheckerFunctions) {
+        return false
+    }
+    val commitedState =
+        lastCommitedStateOfContracts[currentContract]
+            ?: return false
+    if (!commitedState.byCommitInstruction) {
+        return false
+    }
+    val computePhaseResult =
+        when (val phase = phase) {
+            is TvmComputePhase -> return true
+            is TvmBouncePhase -> phase.computePhaseResult
+            is TvmExitPhase -> phase.computePhaseResult
+            else -> return false
+        }
+    return computePhaseResult is TvmResult.TvmFailure
+}
 
 fun TvmState.contractEpilogue(isChecker: Boolean) {
     contractIdToFirstElementOfC7 =

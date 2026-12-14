@@ -37,6 +37,7 @@ import org.usvm.test.resolver.TvmTestResult
 import kotlin.io.path.readText
 import kotlin.test.Ignore
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -78,6 +79,11 @@ class CheckersTest {
     private object MsgIdsWithoutOnOutMessageTestData {
         const val CHECKER = "/checkers/msg-ids-without-on-out-message/checker.fc"
         const val SENDER = "/checkers/msg-ids-without-on-out-message/sender.fc"
+    }
+
+    private object MsgIdAfterCatchTestData {
+        const val CHECKER = "/checkers/msg-id-after-catch/checker.fc"
+        const val SENDER = "/checkers/msg-id-after-catch/sender.fc"
     }
 
     private object BodyAsRefTest {
@@ -406,6 +412,37 @@ class CheckersTest {
             tests,
             listOf { test -> test.exitCode() != 500 || test.messageIdentifierMapping.size == 2 },
         )
+    }
+
+    @Test
+    fun `message identifier does not depend on a caught exception`() {
+        val checkerContract = extractCheckerContractFromResource(MsgIdAfterCatchTestData.CHECKER)
+        val senderContract = extractFuncContractFromResource(MsgIdAfterCatchTestData.SENDER)
+        val options =
+            TvmOptions(
+                turnOnTLBParsingChecks = false,
+                enableOutMessageAnalysis = true,
+                stopOnFirstError = false,
+            )
+        val tests =
+            analyzeInterContract(
+                listOf(checkerContract, senderContract),
+                startContractId = 0,
+                methodId = TvmContext.RECEIVE_INTERNAL_ID,
+                options = options,
+            )
+
+        propertiesFound(
+            tests,
+            listOf({ test -> test.exitCode() == 500 }, { test -> test.exitCode() == 501 }),
+        )
+        val withoutException =
+            tests
+                .filter { it.exitCode() == 500 }
+                .flatMap { it.messageIdentifierMapping.keys }
+                .toSet()
+        val afterCatch = tests.filter { it.exitCode() == 501 }.flatMap { it.messageIdentifierMapping.keys }.toSet()
+        assertEquals(withoutException, afterCatch)
     }
 
     @Test

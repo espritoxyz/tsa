@@ -40,8 +40,10 @@
   - `./gradlew :tsa-core:test --tests "org.usvm.machine.state.TvmConfigBocTest"`
 - Test heap: 4 GB (`maxHeapSize` in the conventions plugin and in `tsa-test/build.gradle.kts`).
   Kotlin daemon: `-Xmx2048m` (`gradle.properties`).
-- `tsa-test` prints test stdout and `STARTED/PASSED/FAILED/SKIPPED` events to the console
-  (`showStandardStreams = true`). Engine logs go to stdout via `tsa-test/src/test/resources/logback.xml`.
+- `tsa-test` prints only `STARTED/PASSED/FAILED/SKIPPED` events to the console. Test stdout, including engine logs
+  (`tsa-test/src/test/resources/logback.xml`, level `info`), is not shown there: the `events = setOf(...)` assignment
+  in `tsa-test/build.gradle.kts` overrides the stream events enabled by `showStandardStreams = true`.
+  Read the logs from `<system-out>` in `tsa-test/build/test-results/test/TEST-<class>.xml`, or run Gradle with `-i`.
 
 ### Gotchas
 
