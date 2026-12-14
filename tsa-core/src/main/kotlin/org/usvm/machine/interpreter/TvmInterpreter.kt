@@ -326,6 +326,7 @@ import org.usvm.machine.state.input.ReceiverInput
 import org.usvm.machine.state.input.RecvExternalInput
 import org.usvm.machine.state.input.RecvInternalInput
 import org.usvm.machine.state.input.TvmStackInput
+import org.usvm.machine.state.isFailureAfterCommitInComputePhase
 import org.usvm.machine.state.jumpToContinuation
 import org.usvm.machine.state.killCurrentState
 import org.usvm.machine.state.lastStmt
@@ -864,7 +865,10 @@ class TvmInterpreter(
 
         val initialGasUsage = state.gasUsageHistory
 
-        val allowFailures = state.allowFailures && !ctx.tvmOptions.excludeExecutionsWithFailures
+        // a failure after COMMIT changes the contract state, so it is kept even if failures are forbidden
+        val allowFailures =
+            (state.allowFailures || state.isFailureAfterCommitInComputePhase(contractsCode)) &&
+                !ctx.tvmOptions.excludeExecutionsWithFailures
 
         if (stmt is TsaArtificialPostprocessInst) {
             val newStates = postProcessState(state)
