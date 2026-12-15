@@ -1,0 +1,8 @@
+#include "util.fc";
+
+() recv_internal(slice in_msg) impure {
+    int key = in_msg~load_uint(32);
+    cell d1 = new_dict().udict_set(32, key, wrap_int(456));
+    cell d2 = new_dict().udict_set(32, 123, wrap_int(456));
+    return compare_cells_with_refs(d1, d2);
+}
