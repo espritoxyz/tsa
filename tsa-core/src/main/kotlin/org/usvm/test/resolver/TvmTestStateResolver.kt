@@ -26,6 +26,7 @@ import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.USort
 import org.usvm.api.readField
+import org.usvm.collection.field.UInputFieldReading
 import org.usvm.forkblacklists.UForkBlackList
 import org.usvm.isFalse
 import org.usvm.isStatic
@@ -92,6 +93,7 @@ import org.usvm.machine.types.memory.readInModelFromTlbFields
 import org.usvm.memory.UMemory
 import org.usvm.mkSizeExpr
 import org.usvm.sizeSort
+import org.usvm.utils.flattenReferenceIte
 import java.math.BigInteger
 
 class TvmTestStateResolver(
@@ -608,13 +610,29 @@ class TvmTestStateResolver(
             }
 
             val knownActions = state.dataCellLoadedTypeInfo.referenceToActions[modelRef] ?: persistentListOf()
-            val isExotic =
-                eval(state.fieldManagers.cellExoticFieldManager.readCellIsExotic(state, cell))
-                    .isTrue
+            val isExotic = resolveIsExotic(modelRef, cell)
             val tvmCellValue = TvmTestDataCellValue(data, refs, resolveTypeLoad(knownActions), isExotic)
 
             tvmCellValue.also { resolvedCache[modelRef.address] = tvmCellValue }
         }
+
+    /**
+     * Exotic cells are supported only in a few places, so an input cell whose `isExotic` field is not constrained
+     * by the path is resolved as an ordinary cell instead of taking an arbitrary value from the model.
+     */
+    private fun resolveIsExotic(
+        modelRef: UConcreteHeapRef,
+        cell: UHeapRef,
+    ): Boolean {
+        val exoticFieldManager = state.fieldManagers.cellExoticFieldManager
+        val isExoticOfModelRef = exoticFieldManager.readCellIsExotic(state, modelRef)
+        if (isExoticOfModelRef is UInputFieldReading<*, *> &&
+            (isExoticOfModelRef.collection.collectionId to modelRef) !in constraintVisitor.inputFieldReadings
+        ) {
+            return false
+        }
+        return eval(exoticFieldManager.readCellIsExotic(state, cell)).isTrue
+    }
 
     private fun resolveDictCell(modelRef: UConcreteHeapRef): TvmTestDictCellValue =
         with(ctx) {
@@ -886,12 +904,22 @@ class TvmTestStateResolver(
 }
 
 class ConstraintsVisitor(
-    ctx: TvmContext,
-) : HashCollector(ctx) {
+    private val tvmCtx: TvmContext,
+) : HashCollector(tvmCtx) {
     val refs = mutableSetOf<UConcreteHeapRef>()
+
+    /** Pairs of an input field collection and a concrete address read from it in the constraints. */
+    val inputFieldReadings = mutableSetOf<Pair<Any, UConcreteHeapRef>>()
 
     override fun transform(expr: UConcreteHeapRef): UHeapRef {
         refs.add(expr)
+        return super.transform(expr)
+    }
+
+    override fun <Field, Sort : USort> transform(expr: UInputFieldReading<Field, Sort>): UExpr<Sort> {
+        tvmCtx.flattenReferenceIte(expr.address, extractAllocated = true, extractStatic = true).forEach { (_, ref) ->
+            inputFieldReadings.add(expr.collection.collectionId to ref)
+        }
         return super.transform(expr)
     }
 }

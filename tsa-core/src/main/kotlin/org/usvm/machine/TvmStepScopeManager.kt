@@ -8,11 +8,11 @@ import org.usvm.isTrue
 import org.usvm.machine.TvmStepScopeManager.TvmStepScope.StepScopeState.CANNOT_BE_PROCESSED
 import org.usvm.machine.TvmStepScopeManager.TvmStepScope.StepScopeState.CAN_BE_PROCESSED
 import org.usvm.machine.TvmStepScopeManager.TvmStepScope.StepScopeState.DEAD
+import org.usvm.machine.slicing.checkWithNewConstraint
+import org.usvm.machine.slicing.forkMulti
 import org.usvm.machine.state.TvmState
 import org.usvm.machine.state.c2IsDefault
 import org.usvm.machine.types.TvmStructuralConstraintsHolder
-import org.usvm.machine.types.TvmType
-import org.usvm.machine.types.wrap
 import org.usvm.solver.USatResult
 import org.usvm.solver.UUnknownResult
 import org.usvm.solver.UUnsatResult
@@ -163,11 +163,8 @@ class TvmStepScopeManager(
 
         val possibleForkPoint = originalState.pathNode
 
-        val states = ctx.statesForkProvider.forkMulti(originalState, conditionsWithActions.map { it.condition })
+        val states = originalState.forkMulti(conditionsWithActions.map { it.condition })
         val aliveStates = states.filterNotNull()
-        aliveStates.forEach {
-            it.models = it.models.map { it.wrap(ctx) }
-        }
 
         // Conditions that are not syntactically false may still be UNSAT. A fork point is registered only
         // if the state was really split: otherwise loop iterations without forks count against the iteration limit.
@@ -421,15 +418,11 @@ class TvmStepScopeManager(
             if (trueModels.isNotEmpty()) {
                 originalState.models = trueModels
             } else {
-                val constraints = originalState.pathConstraints.clone()
-                constraints += constraint
-
-                val solver = originalState.ctx.solver<TvmType>()
-                val solverResult = solver.check(constraints)
+                val solverResult = originalState.checkWithNewConstraint(constraint)
 
                 when (solverResult) {
                     is USatResult -> {
-                        originalState.models = listOf(solverResult.model.wrap(ctx))
+                        originalState.models = listOf(solverResult.model)
                     }
 
                     is UUnsatResult -> {
@@ -497,14 +490,10 @@ class TvmStepScopeManager(
                 }
             }
 
-            val constraints = originalState.pathConstraints.clone()
-            constraints += condition
-
-            val solver = originalState.ctx.solver<TvmType>()
-            val solverResult = solver.check(constraints)
+            val solverResult = originalState.checkWithNewConstraint(condition)
 
             return when (solverResult) {
-                is USatResult -> originalState.models += solverResult.model.wrap(ctx)
+                is USatResult -> originalState.models += solverResult.model
                 is UUnknownResult, is UUnsatResult -> null
             }
         }

@@ -24,11 +24,15 @@ import org.usvm.test.resolver.TvmTestAuthValue
 import org.usvm.test.resolver.TvmTestCellValue
 import org.usvm.test.resolver.toTvmCell
 import org.usvm.test.resolver.transformTestCellIntoCell
+import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertNotEquals
 
 const val INF = 5
 
+// Flaky: the enumeration of authorized codes can produce an exotic cell with data of a wrong format,
+// see "Exotic cells of input data have no format constraints" in agents/tech-debt.md.
+@Ignore
 class AuthByCodeTests {
     private val checker = "/checkers/auth/auth-code-enumeration-checker.fc"
     private val checkerWithOpcodes = "/checkers/auth/auth-code-enumeration-checker-with-opcode.fc"

@@ -12,3 +12,4 @@ Files here are not compiled or run: they are outside the Gradle source sets.
 |---|---|
 | [dictigetjmp/](dictigetjmp/README.md) | DICTIGETJMP is not supported |
 | [gas-limit/](gas-limit/README.md) | Gas limit is not modeled |
+| [model-guided-fallback/](model-guided-fallback/README.md) | Model-guided fallback for UNKNOWN solver results |
