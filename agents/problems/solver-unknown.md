@@ -17,6 +17,21 @@ analysis silently loses coverage. Treat every UNKNOWN as a bug to explain.
   ([loop-and-recursion-limits.md](loop-and-recursion-limits.md)).
 - Native memory growth or a JVM stuck in a solver call: see [native-memory-oom.md](native-memory-oom.md).
 
+## Rule: remove raw reads from hard queries first
+
+If a value that takes part in hard constraints (nonlinear arithmetic, divisions, long chains of
+overflow checks) comes from a raw read of cell data with a **shift by a symbolic amount**
+(`bvlshr`/`bvshl` whose amount is not a constant, e.g. a read at a symbolic offset or with a
+symbolic length), get rid of that raw read before anything else: make the load go through TL-B
+([tlb-raw-fallback.md](tlb-raw-fallback.md)). Do not tune the solver, add simplifications or change
+retries while such a read is in the query.
+
+Extracts of cell data at **constant** positions are not a problem and are not a sign of a lost TL-B:
+fields inferred by `StackFrameOfUnknown` are defined as constant slices of the cell data on purpose
+(see [tlb-raw-fallback.md](tlb-raw-fallback.md)). In an int-blasted query they look like
+`(mod (div (select data cell) 2^k) 2^w)`; replacing them with fresh field symbols does not make the
+query easier.
+
 ## Rule: do not raise the timeout first
 
 A larger `--solver-timeout` hides the cause, makes runs slower and does not help Yices, which does
@@ -57,6 +72,32 @@ To see the query, temporarily dump the assertions in `Bv2IntSolverWrapper.check`
 takes longer than a threshold) and count node kinds: `bvmul`, `bvsdiv`, `ite`, `bvlshr`/`bvshl` with
 non-constant amount, `zero_extend`. Remove the instrumentation before committing.
 
+When a test is flaky because Z3 sometimes answers UNKNOWN, attach the program location (instruction
+and `physicalLocation`) to every logged check, take the first hard location on the path and study its
+dumped query offline with the Z3 version bundled in KSMT, many seeds and the real retry chain. The
+measurement method and the Z3 parameters already tried are in
+[../insights/z3-tuning-for-symbolic-execution.md](../insights/z3-tuning-for-symbolic-execution.md);
+check there before tuning Z3 again.
+
+## Constraint slicing
+
+Every solver check of a state with new constraints goes through `checkSliced` (`slicing/TvmSlicedCheck.kt`):
+`TvmStepScope.assert`, `checkSat` and `fork*` (via `checkWithNewConstraint`), `doWithConditions` and `assertIfSat`
+(via the TSA `forkMulti`, which replaces `WithSolverStateForker.forkMulti` of USVM), `applySoftConstraints`, and the
+re-check after hash equalities are resolved in `TvmPostProcessor` (seeded by the constraints the old model
+violates). Only the initial state is solved whole. `checkSliced` first sends the solver only the
+slice of the path related to the new constraints: the constraints connected to them by shared free values, directly
+or through other constraints (`sliceRelatedTo` in `slicing/TvmConstraintSlice.kt`), plus all type and reference
+equality constraints. UNSAT of the slice is UNSAT of the path. A model of the slice is combined with the state's
+model (`TvmModel.combinedWith` in `slicing/TvmLayeredModel.kt`): registers, mocks and input fields keyed by
+`TvmSymbolKey` are read from the model that solved them, everything else from the newest model. On UNKNOWN the
+whole path is checked. A path with readings that cannot be keyed (dictionaries, arrays, sets, ranged copies) is
+not sliced. So a hard part of the path (nonlinear arithmetic) reaches the solver only when the new constraint
+is connected to it. When you dump a query for diagnosis, dump the slice too: it is the one solved first.
+The combination relies on the models of the state satisfying its path constraints (see the invariant in
+[../diagnosing.md](../diagnosing.md)); background and measurements:
+[../insights/constraint-independence-with-model.md](../insights/constraint-independence-with-model.md).
+
 ## Where UNKNOWN is consumed
 
 - `TvmStepScopeManager` (`TvmStepScope.assert`, `fork`, `forkWithCheckerStatusKnowledge`,
@@ -88,7 +129,9 @@ non-constant amount, `zero_extend`. Remove the instrumentation before committing
 
 ## Known limitations
 
-- Z3 can still answer UNKNOWN on nonlinear integer arithmetic after int-blasting; the seed retries
-  in `Bv2IntSolverWrapper.wrappedCheck` only partly help.
+- Z3 can still answer UNKNOWN on nonlinear integer arithmetic after int-blasting (products of wide
+  fields followed by division) when the new constraint is connected to that arithmetic; the seed retries in
+  `Bv2IntSolverWrapper.wrappedCheck`, `phase_selection=5` in `TvmComponents` and the slicing above only
+  partly help.
 - Equality of hashes of two input cells with symbolic refs count is not handled well and leads to
   postprocess deaths; see [postprocess-drops.md](postprocess-drops.md).

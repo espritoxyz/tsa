@@ -5,7 +5,9 @@ a value taken from typed TL-B fields: small, mostly concrete-width expressions. 
 gives up, the load reads raw bits from the cell data with `extract`/shifts over a 1023-bit vector.
 Raw reads make solver queries much heavier, and with a symbolic length they create shifts by
 symbolic amounts that block int-blasting (see [int-blasting.md](int-blasting.md)). A raw fallback is often the real
-cause of solver UNKNOWN.
+cause of solver UNKNOWN. A raw read with a shift by a symbolic amount whose value takes part in hard
+constraints (nonlinear arithmetic, divisions) must be removed before any other work on that query:
+see the rule in [solver-unknown.md](solver-unknown.md). Reads at constant positions are cheap.
 
 ## Symptoms
 
@@ -63,6 +65,12 @@ cause of solver UNKNOWN.
     (inferred structure, field writes, `semanticPriority`) are applied in `doWhenForked` once the
     state is forked. The inferred structure is stored in `TlbInferenceManager`; once a cell is
     `fixateRef`-ed (its `UnknownBlockField` got into constraints), inference stops for it.
+    The fields of an inferred label are written as **constant slices of the cell data**
+    (`writeToNextLabelFields`; `UnknownBlockField` of an input cell is the whole data, written in
+    `TvmReferenceToLabelMapper.generateStructuralConstraints`), not as fresh symbols. This is
+    intended: until shifts by symbolic amounts appear, separate symbols give no gain and add
+    overhead when the analysis falls back to raw data later (e.g. a read from the end of the cell).
+    So `extract`/`(mod (div data 2^k) 2^w)` over the cell data in a query does not mean a TL-B fallback.
 - **Loads**: `makeSliceTypeLoad` steps the stack. Outcomes are `NewTlbStack`, `Error`, or
   `NoTlbStack`. A `TlbStack.Error` is turned into `NoTlbStack` (silent raw fallback) when
   `Error.ignore` holds: TL-B checks are off (`turnOnTLBParsingChecks = false`, CLI `--no-tlb-checks`),

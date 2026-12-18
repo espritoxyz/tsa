@@ -81,6 +81,9 @@ class TvmComponents(
                     setBoolParameter("arith.nl.expensive_patching", true)
                     setBoolParameter("arith.nl.expp", true)
                     setBoolParameter("candidate_models", true)
+                    // Random phase instead of phase caching: hard NIA queries get stuck less often and
+                    // retries with another random_seed diverge more, so fewer checks end in UNKNOWN.
+                    setIntParameter("phase_selection", 5)
                 }
             }
 

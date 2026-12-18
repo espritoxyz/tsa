@@ -1,0 +1,72 @@
+diff --git a/tsa-core/src/main/kotlin/org/usvm/machine/TvmStepScopeManager.kt b/tsa-core/src/main/kotlin/org/usvm/machine/TvmStepScopeManager.kt
+index 984271d1..f68489f8 100644
+--- a/tsa-core/src/main/kotlin/org/usvm/machine/TvmStepScopeManager.kt
++++ b/tsa-core/src/main/kotlin/org/usvm/machine/TvmStepScopeManager.kt
+@@ -424,8 +424,7 @@ class TvmStepScopeManager(
+                 val constraints = originalState.pathConstraints.clone()
+                 constraints += constraint
+ 
+-                val solver = originalState.ctx.solver<TvmType>()
+-                val solverResult = solver.check(constraints)
++                val solverResult = checkWithModelGuidedFallback(constraints)
+ 
+                 when (solverResult) {
+                     is USatResult -> {
+@@ -500,8 +499,7 @@ class TvmStepScopeManager(
+             val constraints = originalState.pathConstraints.clone()
+             constraints += condition
+ 
+-            val solver = originalState.ctx.solver<TvmType>()
+-            val solverResult = solver.check(constraints)
++            val solverResult = checkWithModelGuidedFallback(constraints)
+ 
+             return when (solverResult) {
+                 is USatResult -> originalState.models += solverResult.model.wrap(ctx)
+@@ -509,6 +507,29 @@ class TvmStepScopeManager(
+             }
+         }
+ 
++        /**
++         * On UNKNOWN, retries with the data of every requested cell fixed to its value in a model of the state
++         * before the new constraint. Nonlinear terms over cell fields become linear in the remaining variables,
++         * so the query is usually easy. It is an under-approximation: SAT gives a valid model of [constraints],
++         * anything else is reported as UNKNOWN.
++         */
++        private fun checkWithModelGuidedFallback(
++            constraints: org.usvm.constraints.UPathConstraints<TvmType>,
++        ): org.usvm.solver.USolverResult<org.usvm.model.UModelBase<TvmType>> {
++            val solver = originalState.ctx.solver<TvmType>()
++            val result = solver.check(constraints)
++            if (result !is UUnknownResult || System.getenv("TSA_MODEL_FALLBACK") == null) {
++                return result
++            }
++            val model = originalState.models.firstOrNull() ?: return result
++            val cellData = originalState.fieldManagers.cellDataFieldManager.readRequestedCellData(originalState)
++            val fixed = constraints.clone()
++            cellData.forEach { fixed += ctx.mkEq(it, model.eval(it)) }
++            val fallbackResult = solver.check(fixed)
++            System.err.println("MODELFALLBACK cells=${cellData.size} result=${fallbackResult::class.simpleName}")
++            return if (fallbackResult is USatResult) fallbackResult else result
++        }
++
+         /**
+          * Represents the current state of this [TvmStepScope].
+          */
+diff --git a/tsa-core/src/main/kotlin/org/usvm/machine/fields/TvmCellDataFieldManager.kt b/tsa-core/src/main/kotlin/org/usvm/machine/fields/TvmCellDataFieldManager.kt
+index cf187c45..a49bff9e 100644
+--- a/tsa-core/src/main/kotlin/org/usvm/machine/fields/TvmCellDataFieldManager.kt
++++ b/tsa-core/src/main/kotlin/org/usvm/machine/fields/TvmCellDataFieldManager.kt
+@@ -118,6 +118,13 @@ class TvmCellDataFieldManager(
+         state.memory.readField(cellRef, cellDataField, cellDataSort)
+     }
+ 
++    fun readRequestedCellData(state: TvmState): List<UExpr<TvmContext.TvmCellDataSort>> =
++        with(ctx) {
++            (refsWithRequestedCellDataField + refsWithAssertedCellData).map {
++                state.memory.readField(mkConcreteHeapRef(it), cellDataField, cellDataSort)
++            }
++        }
++
+     fun getCellsWithRequestedCellDataField(): Set<UConcreteHeapAddress> = refsWithRequestedCellDataField
+ 
+     fun getCellsWithAssertedCellData(): Set<UConcreteHeapAddress> = refsWithAssertedCellData
