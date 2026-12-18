@@ -1,0 +1,14 @@
+#include "../imports/stdlib.fc";
+
+;; The standard representation of a cell with 4 refs is longer than 1023 bits,
+;; so it cannot be stored in a single slice.
+() recv_internal(int my_balance, int msg_value, cell in_msg_full, slice msg_body) impure {
+    int a = msg_body~load_uint(8);
+    cell child = begin_cell().store_uint(a, 8).end_cell();
+    cell value = begin_cell().store_ref(child).store_ref(child).store_ref(child).store_ref(child).end_cell();
+
+    if (string_hash(msg_body) == cell_hash(value)) {
+        throw(111);
+    }
+    throw(116);
+}
