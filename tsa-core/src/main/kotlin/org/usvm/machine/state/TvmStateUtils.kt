@@ -154,14 +154,65 @@ fun TvmState.setExit(result: TvmResult.TvmTerminalResult) {
     }
 }
 
+/**
+ * @param mightBeExotic if true, the cell is either ordinary or a library reference cell;
+ * other exotic cell types are not supported for input cells.
+ */
 fun TvmState.generateSymbolicCell(mightBeExotic: Boolean = false): UConcreteHeapRef =
     generateSymbolicRef(TvmCellType).also {
-        if (!mightBeExotic) {
+        if (mightBeExotic) {
+            pathConstraints += exoticCellIsLibraryReference(it)
+        } else {
             fieldManagers.cellExoticFieldManager.writeIsExotic(this@generateSymbolicCell, it, ctx.falseExpr)
         }
     }
 
-fun TvmState.ensureSymbolicCellInitialized(ref: UHeapRef) = ensureSymbolicRefInitialized(ref, TvmCellType)
+private const val EXOTIC_CELL_TYPE_BITS = 8
+private const val LIBRARY_REFERENCE_CELL_TYPE = 2
+private const val LIBRARY_REFERENCE_CELL_DATA_BITS = EXOTIC_CELL_TYPE_BITS + 256
+
+/**
+ * Library reference cell: `0x02` type byte followed by the 256-bit hash of the library, no refs.
+ */
+private fun TvmState.exoticCellIsLibraryReference(cell: UConcreteHeapRef): UBoolExpr =
+    with(ctx) {
+        val isExotic = fieldManagers.cellExoticFieldManager.readCellIsExotic(this@exoticCellIsLibraryReference, cell)
+        val dataLength =
+            fieldManagers.cellDataLengthFieldManager.readCellDataLength(
+                this@exoticCellIsLibraryReference,
+                cell,
+            )
+        val refsLength =
+            fieldManagers.cellRefsLengthFieldManager.readCellRefLength(
+                this@exoticCellIsLibraryReference,
+                cell,
+            )
+        // cell data is aligned to the most significant bit
+        val data =
+            fieldManagers.cellDataFieldManager.readCellDataWithoutAsserts(
+                this@exoticCellIsLibraryReference,
+                cell,
+            )
+        val typeByte =
+            mkBvExtractExpr(
+                high = TvmContext.MAX_DATA_LENGTH - 1,
+                low = TvmContext.MAX_DATA_LENGTH - EXOTIC_CELL_TYPE_BITS,
+                value = data,
+            )
+        isExotic implies
+            mkAnd(
+                dataLength eq mkSizeExpr(LIBRARY_REFERENCE_CELL_DATA_BITS),
+                refsLength eq mkSizeExpr(0),
+                typeByte eq mkBv(LIBRARY_REFERENCE_CELL_TYPE, EXOTIC_CELL_TYPE_BITS.toUInt()),
+            )
+    }
+
+// a symbolic cell may come from a refs region node created by another state, so it must be initialized
+// as in [generateSymbolicCell]
+fun TvmState.ensureSymbolicCellInitialized(ref: UHeapRef) =
+    ensureSymbolicRefInitialized(ref, TvmCellType) {
+        fieldManagers.cellExoticFieldManager.writeIsExotic(this, it, ctx.falseExpr)
+    }
 
 fun TvmState.generateSymbolicSlice(): UConcreteHeapRef =
     generateSymbolicRef(TvmSliceType).also { initializeSymbolicSlice(it) }
