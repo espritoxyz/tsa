@@ -11,6 +11,7 @@ import org.usvm.constraints.ULogicalConstraints
 import org.usvm.constraints.UNumericConstraints
 import org.usvm.constraints.UPathConstraints
 import org.usvm.constraints.UTypeConstraints
+import org.usvm.machine.postprocess.TvmPartialComposer
 import org.usvm.machine.types.TvmType
 
 class TvmPathConstraints(
@@ -27,6 +28,8 @@ class TvmPathConstraints(
     numericConstraints: UNumericConstraints<UBv32Sort> =
         UNumericConstraints(ctx, sort = ctx.bv32Sort, ownership = ownership),
     var tvmSoftConstraints: PersistentSet<UBoolExpr> = persistentSetOf(),
+    /** Equalities of free values to constants that were substituted into the other constraints, see [substituted]. */
+    fixationBindings: PersistentSet<UBoolExpr> = persistentSetOf(),
 ) : UPathConstraints<TvmType>(
         ctx,
         ownership,
@@ -35,6 +38,9 @@ class TvmPathConstraints(
         typeConstraints,
         numericConstraints,
     ) {
+    var fixationBindings: PersistentSet<UBoolExpr> = fixationBindings
+        private set
+
     override fun clone(
         thisOwnership: MutabilityOwnership,
         cloneOwnership: MutabilityOwnership,
@@ -52,7 +58,44 @@ class TvmPathConstraints(
             numericConstraints = clonedNumericConstraints,
             ownership = cloneOwnership,
             tvmSoftConstraints = tvmSoftConstraints,
+            fixationBindings = fixationBindings,
         )
+    }
+
+    /**
+     * Constraints with the free values known to [composer] replaced by constants, plus [newBindings]: the equalities
+     * that tie these free values to the constants, so that models keep satisfying the original constraints.
+     * The bindings are not composed. Type and equality constraints are shared with this object, which must not be
+     * used afterwards.
+     */
+    fun substituted(
+        composer: TvmPartialComposer,
+        newBindings: List<UBoolExpr>,
+    ): TvmPathConstraints {
+        val result =
+            TvmPathConstraints(
+                ctx = ctx,
+                ownership = ownership,
+                equalityConstraints = equalityConstraints,
+                typeConstraints = typeConstraints,
+                numericConstraints = UNumericConstraints(ctx, sort = ctx.bv32Sort, ownership = ownership),
+                tvmSoftConstraints = tvmSoftConstraints,
+            )
+        for (constraint in tvmConstraintsSequence()) {
+            if (constraint in fixationBindings) {
+                result.addBinding(constraint)
+            } else {
+                result += composer.compose(constraint)
+            }
+        }
+        newBindings.forEach { result.addBinding(it) }
+        return result
+    }
+
+    // added as is: the normalization in [plusAssign] would change the expression, and it would be composed later
+    private fun addBinding(binding: UBoolExpr) {
+        fixationBindings = fixationBindings.add(binding)
+        logicalConstraints.add(binding, ownership)
     }
 
     /** A copy with the same type and equality constraints, and [constraints] instead of all the others. */

@@ -1,0 +1,23 @@
+#include "../../imports/stdlib.fc";
+
+;; The hash of an input dictionary after a store and a delete with input keys is fixed in postprocessing:
+;; the keys of the entries decide which entries the hashed dictionary has.
+() main(slice in_msg) {
+    cell dict = in_msg~load_dict();
+    int new_key = in_msg~load_uint(16);
+    int removed_key = in_msg~load_uint(16);
+
+    (_, int found) = dict.udict_get?(16, removed_key);
+    throw_unless(400, found);
+    ;; keeps the dictionary non-empty: the hash of an empty dictionary is not supported in postprocessing
+    throw_if(405, new_key == removed_key);
+
+    dict~udict_set(16, new_key, begin_cell().store_uint(7, 8).end_cell().begin_parse());
+    (dict, int deleted) = dict.udict_delete?(16, removed_key);
+    throw_unless(401, deleted);
+
+    int expected_hash = in_msg~load_uint(256);
+    throw_if(403, cell_hash(dict) == expected_hash);
+
+    throw(404);
+}

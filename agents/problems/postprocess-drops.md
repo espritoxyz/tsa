@@ -60,10 +60,27 @@ and every postprocess step treats null as death. UNKNOWN is never kept as "maybe
    `TvmTransactionInterpreter.handleSingleMessage` computes it during execution, and no symbol is created.
    They are split into layers by
    dependency (`splitIntoLayers`); each layer is fixed from the current model with
-   `createFixationConstraint` (e.g. `fixateValueAndHash`: fix the cell to its model value and the
+   `createFixation` (e.g. `fixateValueAndHash`: fix the cell to its model value and the
    hash to the concrete hash of that value) and asserted. If fixing one symbol changes what
    another symbol may be, the assertion becomes UNSAT.
-4. `TvmTestStateResolver` checks that the model satisfies the path constraints and throws
+   Fixing functions return a `FixationResult` (`machine/postprocess/FixationResult.kt`): `fixations` are
+   constants for bits of free values (mock symbols, fallback mocks of hashes, input fields of static refs
+   without writes at the same address), `residual` holds the rest (dictionary membership, random addresses,
+   a failed signature check). `TvmValueFixator.fixation` builds them while it walks the model value;
+   `fixateConcreteValue` returns the same fixation as one constraint for the callers outside postprocessing.
+4. Substitution of fixed values (`TvmOptions.substituteFixedValuesInPostprocess`, on by default):
+   `TvmFixationAsserter` accumulates the fixations into a `TvmFixationSubstitution`, rewrites the path
+   constraints with `TvmPartialComposer` (fixed values become constants, a partially fixed value becomes a
+   concatenation of constants and extracts; key set readings of allocated dictionaries fold when all keys are
+   known) and adds short binding equalities `atom == constant` (`TvmPathConstraints.fixationBindings`, never
+   rewritten) so that models keep satisfying the original constraints. It checks the solver only if the current
+   models violate the new equalities or the residual. With the flag off, fixations are asserted as constraints.
+   With `TvmOptions.performAdditionalChecksWhileResolving` it checks after every substitution that the model
+   satisfies the original constraints together with the fixation, and fails with
+   `Substitution of fixed values is unsound` otherwise. Debug logger
+   `org.usvm.machine.interpreter.PostprocessStats` prints per state the outcome, the time of postprocessing and
+   the number of collection readings left in the constraints.
+5. `TvmTestStateResolver` checks that the model satisfies the path constraints and throws
    `Resolving contradicting state!` otherwise. Seeing it means postprocessing produced a state whose
    model and constraints disagree — a bug in a fixation step, not a solver issue.
 
@@ -79,6 +96,10 @@ and every postprocess step treats null as death. UNKNOWN is never kept as "maybe
   values in one layer — rather than relaxing the fixation.
 - **A new kind of deferred value**: add a `DeferredEvaluationSymbol` with correct dependent refs,
   so `splitIntoLayers` orders it after the cells it depends on.
+- **A fixed value is not substituted** (the solver still gets the original expression): return it from the
+  fixing function through `fixationOf` (an equality to a constant) rather than as a residual constraint.
+  `fixationOf` decomposes extracts, concatenations, zero extensions, constant shifts and `ite`s with a
+  constant branch; another form stays residual.
 
 ## Related: UNKNOWN while asserting input constraints
 
@@ -94,6 +115,11 @@ fails.
 - `org.ton.examples.hash.HashEqualityTest`, `HashCalculationTest`, `org.ton.examples.cell.NestedPostprocessTest`.
 - Tests that use signatures, forward fees, cell depth or address randomization
   (`signature`, `fees`, `intercontract`, `checkers` packages).
+- Substitution of fixed values: `org.usvm.machine.postprocess.TvmPartialComposerTest` and
+  `TvmPartialComposerDictTest` (`tsa-core`, equivalence checked by the solver), the `hash of ...` tests of
+  `org.ton.examples.dict.DictComplexTest` (generated tests are executed). Run the postprocess packages with
+  `performAdditionalChecksWhileResolving = true` and with `substituteFixedValuesInPostprocess` on and off:
+  the results must match.
 - On the target: the state now ends with `Terminated` instead of `Dead` at `postprocess`.
 
 ## Known limitations and failed approaches
@@ -122,3 +148,11 @@ fails.
   (symbolic refs count, non-allocated child cell) leaves the equality on hash symbols.
   `extractFullCellIfItIsConcrete` returns `null` for dictionaries: their content is not in the cell data fields,
   so treating them as data cells gives a wrong constant hash.
+- **The hash of an empty dictionary cannot be fixed.** `transformTestDictCellIntoCell` fails with
+  `Check failed` on a dictionary without entries (an empty `HashmapE` has no root cell), so postprocessing a
+  state that hashes a dictionary whose model is empty throws.
+- **Substitution does not look inside collection readings except input fields and allocated key sets.**
+  Readings of input key sets, dictionary values and other collections stay as they are, even when their keys
+  become constants. A key set reading of an allocated dictionary folds only when the read key and the keys of
+  all writes are known; a partially known chain stays a reading, since a chain of `ite`s may be harder for the
+  solver than the array reading.

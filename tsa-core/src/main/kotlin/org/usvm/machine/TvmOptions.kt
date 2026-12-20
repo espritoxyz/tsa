@@ -62,6 +62,11 @@ data class TvmOptions(
     val enumeratingModelsCountLimit: Int = 5,
     val ignoreLowPriorityStates: Boolean = false,
     val forkOnEachPossibleElementInDictGet: Boolean = false,
+    /**
+     * In postprocessing, substitute the values fixed from the model into the path constraints instead of only
+     * adding the fixing equalities, so that the solver gets smaller queries.
+     */
+    val substituteFixedValuesInPostprocess: Boolean = true,
 ) {
     init {
         check(enableOutMessageAnalysis || !intercontractOptions.isIntercontractEnabled) {

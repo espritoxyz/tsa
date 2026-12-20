@@ -18,6 +18,10 @@ import org.usvm.machine.TvmContext
 import org.usvm.machine.TvmContext.TvmInt257Sort
 import org.usvm.machine.TvmStepScopeManager
 import org.usvm.machine.intblast.TvmBvTransformer
+import org.usvm.machine.postprocess.FixationResult
+import org.usvm.machine.postprocess.TvmFixationAsserter
+import org.usvm.machine.postprocess.combine
+import org.usvm.machine.postprocess.fixationOf
 import org.usvm.machine.slicing.checkSliced
 import org.usvm.machine.state.DataSizeInfo
 import org.usvm.machine.state.TsaAccountIdSymbol
@@ -128,30 +132,29 @@ class TvmPostProcessor(
 
             state.isExceptional = oldIsExceptional
 
+            val asserter = TvmFixationAsserter(ctx, scope, tvmOptions.substituteFixedValuesInPostprocess)
+
             // must be asserted first
-            assertConstraints(scope) { resolver ->
-                val generateRandomAddressConstraint =
-                    generateRandomAddressConstraint(scope)
-                        ?: return@assertConstraints null
-                generateRandomAddressConstraint
+            assertFixation(scope, asserter) { resolver ->
+                generateRandomAddressConstraint(scope)?.let { FixationResult.residual(it) }
             } ?: run {
                 logger.debug("Cannot assert random address constraints")
                 return null
             }
 
             // In some cases, public keys may be included in the hashed values
-            assertConstraints(scope) { resolver ->
-                generatePublicKeyConstraints(scope, resolver)
+            assertFixation(scope, asserter) { resolver ->
+                generatePublicKeyConstraints(scope)
             } ?: run {
                 logger.debug("Cannot assert public key constraints")
                 return null
             }
 
-            postprocessDeferredEvalSymbols(state, scope)
+            postprocessDeferredEvalSymbols(state, scope, asserter)
                 ?: return null
 
             // must be asserted separately since it relies on correct hash values
-            assertConstraints(scope) { resolver ->
+            assertFixation(scope, asserter) { resolver ->
                 generateSignatureConstraints(scope, resolver)
             } ?: run {
                 logger.debug("Cannot assert signature constraints")
@@ -191,6 +194,7 @@ class TvmPostProcessor(
     private fun postprocessDeferredEvalSymbols(
         state: TvmState,
         scope: TvmStepScopeManager,
+        asserter: TvmFixationAsserter,
     ): Unit? {
         val deferredEvalSymbols = collectDeferredEvalSymbols(state)
 
@@ -227,17 +231,17 @@ class TvmPostProcessor(
                 scope.calcOnState {
                     TvmTestStateResolver(ctx, tvmModels.first(), state)
                 }
-            val toAssert = mutableListOf<UBoolExpr>()
+            var toAssert = FixationResult.EMPTY
             for (expr in layer) {
-                val constraint =
-                    expr.createFixationConstraint(scope, resolver, this)
+                val fixation =
+                    expr.createFixation(scope, resolver, this)
                         ?: run {
                             logger.debug { "Cannot create fixation constraint for ${expr.javaClass.simpleName}" }
                             return null
                         }
-                toAssert.add(constraint)
+                toAssert = toAssert and fixation
             }
-            scope.assert(ctx.mkAnd(toAssert))
+            asserter.assert(toAssert)
                 ?: run {
                     logger.debug {
                         "Cannot assert fixation constraints for deferred symbols: " +
@@ -393,33 +397,34 @@ class TvmPostProcessor(
         return scope.assert(constraints)
     }
 
-    private fun generatePublicKeyConstraints(
+    private fun assertFixation(
         scope: TvmStepScopeManager,
-        resolver: TvmTestStateResolver,
-    ): UBoolExpr =
-        with(ctx) {
-            val signatureChecks = scope.calcOnState { signatureChecks }
-
-            signatureChecks.fold(trueExpr as UBoolExpr) { acc, signatureCheck ->
-                val curConstraint = fixatePublicKey(signatureCheck, resolver)
-
-                acc and curConstraint
+        asserter: TvmFixationAsserter,
+        fixationBuilder: (TvmTestStateResolver) -> FixationResult?,
+    ): Unit? {
+        val resolver =
+            scope.calcOnState {
+                TvmTestStateResolver(ctx, tvmModels.first(), this)
             }
-        }
+        val fixation =
+            fixationBuilder(resolver)
+                ?: return null
+
+        return asserter.assert(fixation)
+    }
+
+    private fun generatePublicKeyConstraints(scope: TvmStepScopeManager): FixationResult {
+        val signatureChecks = scope.calcOnState { signatureChecks }
+        return signatureChecks.map { fixatePublicKey(it) }.combine()
+    }
 
     private fun generateSignatureConstraints(
         scope: TvmStepScopeManager,
         resolver: TvmTestStateResolver,
-    ): UBoolExpr =
-        with(ctx) {
-            val signatureChecks = scope.calcOnState { signatureChecks }
-
-            signatureChecks.fold(trueExpr as UBoolExpr) { acc, signatureCheck ->
-                val curConstraint = fixateSignatureCheck(signatureCheck, resolver)
-
-                acc and curConstraint
-            }
-        }
+    ): FixationResult {
+        val signatureChecks = scope.calcOnState { signatureChecks }
+        return signatureChecks.map { fixateSignatureCheck(it, resolver) }.combine()
+    }
 
     private fun generateRandomAddressConstraint(scope: TvmStepScopeManager): UBoolExpr? =
         with(ctx) {
@@ -444,20 +449,17 @@ class TvmPostProcessor(
         return cell
     }
 
-    private fun fixatePublicKey(
-        signatureCheck: TvmSignatureCheck,
-        resolver: TvmTestStateResolver,
-    ): UBoolExpr =
+    private fun fixatePublicKey(signatureCheck: TvmSignatureCheck): FixationResult =
         with(ctx) {
             val concreteKey = mkBvHex(publicKeyHex, int257sort.sizeBits)
-            concreteKey eq signatureCheck.publicKey.uncheckedCast()
+            fixationOf(signatureCheck.publicKey, concreteKey.uncheckedCast())
         }
 
     @OptIn(ExperimentalStdlibApi::class)
     private fun fixateSignatureCheck(
         signatureCheck: TvmSignatureCheck,
         resolver: TvmTestStateResolver,
-    ): UBoolExpr =
+    ): FixationResult =
         with(ctx) {
             val hash = resolver.resolveInt257(signatureCheck.hash)
             val hashAsByteArray =
@@ -469,16 +471,16 @@ class TvmPostProcessor(
             val concreteHash = mkBv(hash.value, int257sort)
             val concreteSignature = mkBvHex(signatureHex, signatureCheck.signature.sort.sizeBits)
 
-            val fixateHashCond = concreteHash eq signatureCheck.hash
+            val hashFixation = fixationOf(signatureCheck.hash, concreteHash)
 
-            val signatureCond =
+            val signatureFixation =
                 if (signatureCheck.checkPassed) {
-                    concreteSignature eq signatureCheck.signature
+                    fixationOf(signatureCheck.signature, concreteSignature)
                 } else {
-                    concreteSignature neq signatureCheck.signature
+                    FixationResult.residual(concreteSignature neq signatureCheck.signature)
                 }
 
-            return fixateHashCond and signatureCond
+            return hashFixation and signatureFixation
         }
 
     fun fixateValue(
@@ -494,23 +496,30 @@ class TvmPostProcessor(
         return fixateValueCond
     }
 
+    private fun fixation(
+        scope: TvmStepScopeManager,
+        resolver: TvmTestStateResolver,
+        ref: UHeapRef,
+        compareRecursively: Boolean = true,
+    ): FixationResult? =
+        TvmValueFixator(resolver, ctx, structuralConstraintsOnly = false).fixation(scope, ref, compareRecursively)
+
     /**
-     * Generate expression that fixates ref's value given by model, and its hash (which is originally a mock).
+     * Fixates ref's value given by model, and its hash (which is originally a mock).
      * */
     internal fun fixateValueAndHash(
         scope: TvmStepScopeManager,
         ref: UHeapRef,
         hash: UExpr<TvmInt257Sort>,
         resolver: TvmTestStateResolver,
-    ): UBoolExpr? =
+    ): FixationResult? =
         with(ctx) {
             val value = resolver.resolveRef(ref)
-            val fixateValueCond =
-                fixateValue(scope, resolver, ref)
+            val valueFixation =
+                fixation(scope, resolver, ref)
                     ?: return@with null
             val concreteHash = calculateConcreteHash(value)
-            val hashCond = hash eq concreteHash.toBv257()
-            return fixateValueCond and hashCond
+            return valueFixation and fixationOf(hash, concreteHash.toBv257())
         }
 
     internal fun fixateValueAndSha256(
@@ -518,15 +527,13 @@ class TvmPostProcessor(
         ref: UHeapRef,
         sha256: UExpr<TvmInt257Sort>,
         resolver: TvmTestStateResolver,
-    ): UBoolExpr? =
+    ): FixationResult? =
         with(ctx) {
             val value = resolver.resolveRef(ref)
-            val fixateValueCond =
-                fixateValue(scope, resolver, ref, compareRecursively = false)
+            val valueFixation =
+                fixation(scope, resolver, ref, compareRecursively = false)
                     ?: return@with null
-            val actualSha256 = calculateConcreteSha256(value)
-            val sha256Cs = sha256 eq actualSha256
-            return fixateValueCond and sha256Cs
+            return valueFixation and fixationOf(sha256, calculateConcreteSha256(value))
         }
 
     internal fun fixateValueAndDepth(
@@ -534,22 +541,20 @@ class TvmPostProcessor(
         resolver: TvmTestStateResolver,
         ref: UHeapRef,
         depth: UExpr<TvmInt257Sort>,
-    ): UBoolExpr? =
+    ): FixationResult? =
         with(ctx) {
             val value = resolver.resolveRef(ref)
-            val fixateValueCond =
-                fixateValue(scope, resolver, ref)
+            val valueFixation =
+                fixation(scope, resolver, ref)
                     ?: return@with null
-            val concreteDepth = calculateConcreteDepth(value)
-            val depthCond = depth eq concreteDepth
-            return fixateValueCond and depthCond
+            return valueFixation and fixationOf(depth, calculateConcreteDepth(value))
         }
 
     fun fixateValueAndFwdFee(
         scope: TvmStepScopeManager,
         fwdFeeInfo: FwdFeeInfo,
         resolver: TvmTestStateResolver,
-    ): UBoolExpr? =
+    ): FixationResult? =
         with(ctx) {
             val stateInitValue =
                 fwdFeeInfo.stateInitRef?.let {
@@ -562,38 +567,32 @@ class TvmPostProcessor(
                         ?: error("Unexpected msg body value")
                 }
 
-            val fixator = TvmValueFixator(resolver, ctx, structuralConstraintsOnly = false)
-            val fixateStateInitCond =
-                if (fwdFeeInfo.stateInitRef != null) {
-                    fixator.fixateConcreteValue(scope, fwdFeeInfo.stateInitRef)
+            val stateInitFixation =
+                fwdFeeInfo.stateInitRef?.let {
+                    fixation(scope, resolver, it)
                         ?: return@with null
-                } else {
-                    trueExpr
-                }
+                } ?: FixationResult.EMPTY
 
-            val fixateMsgBodyCond =
-                if (fwdFeeInfo.msgBodyRef != null) {
-                    fixator.fixateConcreteValue(scope, fwdFeeInfo.msgBodyRef)
+            val msgBodyFixation =
+                fwdFeeInfo.msgBodyRef?.let {
+                    fixation(scope, resolver, it)
                         ?: return@with null
-                } else {
-                    trueExpr
-                }
+                } ?: FixationResult.EMPTY
 
             val concreteFwdFee = calculateConcreteForwardFee(stateInitValue, msgBodyValue)
-            val fwdFeeCond = fwdFeeInfo.symbolicFwdFee eq concreteFwdFee.toBv257()
+            val fwdFeeFixation = fixationOf(fwdFeeInfo.symbolicFwdFee, concreteFwdFee.toBv257())
 
-            return fixateStateInitCond and fixateMsgBodyCond and fwdFeeCond
+            return stateInitFixation and msgBodyFixation and fwdFeeFixation
         }
 
     fun fixateCdatasizeInfo(
         scope: TvmStepScopeManager,
         cdatasizeInfo: DataSizeInfo,
         resolver: TvmTestStateResolver,
-    ): UBoolExpr? =
+    ): FixationResult? =
         with(ctx) {
-            val fixator = TvmValueFixator(resolver, ctx, structuralConstraintsOnly = false)
-            val analyzedCellFixationCondition =
-                fixator.fixateConcreteValue(scope, cdatasizeInfo.analyzedCell)
+            val analyzedCellFixation =
+                fixation(scope, resolver, cdatasizeInfo.analyzedCell)
                     ?: return@with null
             val analyzedCell =
                 cdatasizeInfo.analyzedCell.let {
@@ -606,25 +605,24 @@ class TvmPostProcessor(
             val bits = calculateNumberOfBitsInUniqueCells(cells)
             val uniqueCells = calculateNumberOfUniqueCells(cells)
             val refs = calculateNumberOfCellRefsInUniqueCells(cells)
-            val cond =
+            val sizeFixation =
                 if (cdatasizeInfo.hasEnoughMaxCellCount) {
                     if (uniqueCells > restriction.value.toInt()) {
-                        ctx.falseExpr
+                        FixationResult.residual(falseExpr)
                     } else {
-                        mkAnd(
-                            cdatasizeInfo.distinctCells eq uniqueCells.toBv257(),
-                            cdatasizeInfo.cellRefs eq refs.toBv257(),
-                            cdatasizeInfo.dataBits eq bits.toBv257(),
-                        )
+                        fixationOf(cdatasizeInfo.distinctCells, uniqueCells.toBv257()) and
+                            fixationOf(cdatasizeInfo.cellRefs, refs.toBv257()) and
+                            fixationOf(cdatasizeInfo.dataBits, bits.toBv257())
                     }
                 } else {
                     if (uniqueCells > restriction.value.toInt()) {
-                        ctx.trueExpr
+                        FixationResult.EMPTY
                     } else {
-                        ctx.falseExpr
+                        FixationResult.residual(falseExpr)
                     }
                 }
-            cond and analyzedCellFixationCondition and (cdatasizeInfo.maximumCellCount eq restriction.value.toBv257())
+            sizeFixation and analyzedCellFixation and
+                fixationOf(cdatasizeInfo.maximumCellCount, restriction.value.toBv257())
         }
 
     private fun calculateConcreteSha256(value: TvmTestReferenceValue): UExpr<TvmInt257Sort> =

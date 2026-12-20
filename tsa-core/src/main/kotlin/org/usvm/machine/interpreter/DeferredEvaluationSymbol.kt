@@ -1,12 +1,12 @@
 package org.usvm.machine.interpreter
 
-import org.usvm.UBoolExpr
 import org.usvm.UConcreteHeapRef
 import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.machine.Int257Expr
 import org.usvm.machine.TvmStepScopeManager
 import org.usvm.machine.interpreter.TvmPostProcessor.CollectDepRefResult
+import org.usvm.machine.postprocess.FixationResult
 import org.usvm.machine.state.DataSizeInfo
 import org.usvm.machine.state.hash.TvmHashSymbol
 import org.usvm.machine.state.messages.FwdFeeInfo
@@ -25,11 +25,11 @@ sealed interface DeferredEvaluationSymbol {
 
     fun isConnectedToAny(symbols: Set<UExpr<*>>): Boolean = symbol in symbols
 
-    fun createFixationConstraint(
+    fun createFixation(
         scope: TvmStepScopeManager,
         resolver: TvmTestStateResolver,
         postprocessor: TvmPostProcessor,
-    ): UBoolExpr?
+    ): FixationResult?
 }
 
 class DepthSymbol(
@@ -41,11 +41,11 @@ class DepthSymbol(
         resolver: TvmTestStateResolver,
     ): CollectDepRefResult = args.map { collectReachableCellsAndCreateRefStructureConstraints(resolver, it) }.combine()
 
-    override fun createFixationConstraint(
+    override fun createFixation(
         scope: TvmStepScopeManager,
         resolver: TvmTestStateResolver,
         postprocessor: TvmPostProcessor,
-    ): UBoolExpr? =
+    ): FixationResult? =
         postprocessor.fixateValueAndDepth(
             scope,
             resolver,
@@ -65,11 +65,11 @@ class Sha256Symbol(
         resolver: TvmTestStateResolver,
     ): CollectDepRefResult = CollectDepRefResult(args.flatMap { it.listLeaves() }, emptyList())
 
-    override fun createFixationConstraint(
+    override fun createFixation(
         scope: TvmStepScopeManager,
         resolver: TvmTestStateResolver,
         postprocessor: TvmPostProcessor,
-    ): UBoolExpr? = postprocessor.fixateValueAndSha256(scope, args.single(), sha256, resolver)
+    ): FixationResult? = postprocessor.fixateValueAndSha256(scope, args.single(), sha256, resolver)
 }
 
 class HashSymbol(
@@ -80,11 +80,11 @@ class HashSymbol(
         resolver: TvmTestStateResolver,
     ): CollectDepRefResult = args.map { collectReachableCellsAndCreateRefStructureConstraints(resolver, it) }.combine()
 
-    override fun createFixationConstraint(
+    override fun createFixation(
         scope: TvmStepScopeManager,
         resolver: TvmTestStateResolver,
         postprocessor: TvmPostProcessor,
-    ): UBoolExpr? {
+    ): FixationResult? {
         val constraint =
             postprocessor.fixateValueAndHash(
                 scope,
@@ -106,11 +106,11 @@ class FwdFeeSymbol(
         resolver: TvmTestStateResolver,
     ): CollectDepRefResult = args.map { collectReachableCellsAndCreateRefStructureConstraints(resolver, it) }.combine()
 
-    override fun createFixationConstraint(
+    override fun createFixation(
         scope: TvmStepScopeManager,
         resolver: TvmTestStateResolver,
         postprocessor: TvmPostProcessor,
-    ): UBoolExpr? = postprocessor.fixateValueAndFwdFee(scope, fwdFeeInfo, resolver)
+    ): FixationResult? = postprocessor.fixateValueAndFwdFee(scope, fwdFeeInfo, resolver)
 }
 
 class CDataSizeSymbol(
@@ -129,9 +129,9 @@ class CDataSizeSymbol(
 
     override fun isConnectedToAny(symbols: Set<UExpr<*>>): Boolean = connectedSymbols.any { it in symbols }
 
-    override fun createFixationConstraint(
+    override fun createFixation(
         scope: TvmStepScopeManager,
         resolver: TvmTestStateResolver,
         postprocessor: TvmPostProcessor,
-    ): UBoolExpr? = postprocessor.fixateCdatasizeInfo(scope, cdatasizeInfo, resolver)
+    ): FixationResult? = postprocessor.fixateCdatasizeInfo(scope, cdatasizeInfo, resolver)
 }

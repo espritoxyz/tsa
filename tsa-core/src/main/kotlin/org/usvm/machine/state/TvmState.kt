@@ -69,7 +69,8 @@ class TvmState(
     private var symbolicRefs: PersistentSet<UConcreteHeapAddress> = persistentHashSetOf(),
     var gasUsageHistory: PersistentList<Pair<ContractId, UExpr<UBv32Sort>>>,
     callStack: UCallStack<TvmCodeBlock, TvmInst> = UCallStack(),
-    override val pathConstraints: TvmPathConstraints,
+    // replaced in postprocessing, when fixed values are substituted into the constraints
+    override var pathConstraints: TvmPathConstraints,
     memory: UMemory<TvmType, TvmCodeBlock>,
     models: List<UModelBase<TvmType>> = listOf(),
     pathNode: PathNode<TvmInst> = PathNode.root(),
