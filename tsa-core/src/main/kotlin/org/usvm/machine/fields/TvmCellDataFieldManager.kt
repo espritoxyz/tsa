@@ -11,6 +11,8 @@ import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.api.readField
 import org.usvm.api.writeField
+import org.usvm.collection.field.UFieldsRegionId
+import org.usvm.collection.field.UInputFieldReading
 import org.usvm.isTrue
 import org.usvm.machine.TvmContext
 import org.usvm.machine.TvmStepScopeManager
@@ -124,5 +126,18 @@ class TvmCellDataFieldManager(
 
     companion object {
         private val cellDataField: TvmField = TvmFieldImpl(TvmCellType, "data")
+
+        /**
+         * Tells whether [expr] reads the data of a cell. For the analysis of path constraints only: read and write
+         * the data through the methods of [TvmCellDataFieldManager].
+         */
+        fun isCellDataReading(expr: UInputFieldReading<*, *>): Boolean =
+            expr.collection.collectionId.field == cellDataField
+
+        /**
+         * Tells whether [regionId] is the memory region of cell data. For combining models only: read and write
+         * the data through the methods of [TvmCellDataFieldManager].
+         */
+        fun isCellDataRegion(regionId: UFieldsRegionId<*, *>): Boolean = regionId.field == cellDataField
     }
 }

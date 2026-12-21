@@ -46,12 +46,14 @@ import org.usvm.UBoolExpr
 import org.usvm.UBv32Sort
 import org.usvm.UBvSort
 import org.usvm.UComponents
+import org.usvm.UConcreteHeapAddress
 import org.usvm.UConcreteHeapRef
 import org.usvm.UContext
 import org.usvm.UExpr
 import org.usvm.UHeapRef
 import org.usvm.UIteExpr
 import org.usvm.UMockSymbol
+import org.usvm.UTrackedSymbol
 import org.usvm.isTrue
 import org.usvm.machine.intblast.TvmDivisionRounding
 import org.usvm.machine.intblast.TvmMultiplication
@@ -86,6 +88,7 @@ import org.usvm.mkSizeExpr
 import org.usvm.sizeSort
 import org.usvm.utils.tryTransformToIteWithConcreteLeaves
 import java.math.BigInteger
+import java.util.concurrent.ConcurrentHashMap
 
 // TODO: There is no size sort in TVM because of absence of arrays, but we need to represent cell data as boolean arrays
 //  with size no more than 1023
@@ -291,6 +294,20 @@ class TvmContext(
             .createIfContextActive {
                 TvmSignedModulo(this, lhs, rhs, lhs.sort)
             }.cast()
+
+    private val cellDataPartSymbols = ConcurrentHashMap<Pair<UConcreteHeapAddress, IntRange>, UTrackedSymbol<KBvSort>>()
+
+    /**
+     * The solver constant that stands for [bits] of the data of the input cell at [address] in sliced queries.
+     * The same for every query, so that the translation of the constraints with it is cached between queries.
+     */
+    fun mkCellDataPartSymbol(
+        address: UConcreteHeapAddress,
+        bits: IntRange,
+    ): UTrackedSymbol<KBvSort> =
+        cellDataPartSymbols.computeIfAbsent(address to bits) {
+            mkTrackedSymbol(mkBvSort(bits.count().toUInt()), "cell_data_${address}_${bits.first}_${bits.last}")
+        }
 
     private val tsaAccountIdSymbolInterner = mkAstInterner<TsaAccountIdSymbol>()
 
