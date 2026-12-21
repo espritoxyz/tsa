@@ -65,8 +65,7 @@ internal fun TvmContext.cellDataParts(
         if (ranges.none { bits.first in it }) {
             return@mapNotNull null
         }
-        val sort = mkBvSort(bits.count().toUInt())
-        TvmCellDataPart(bits, mkTrackedSymbol(sort, "cell_data_${address}_${bits.first}_${bits.last}"))
+        TvmCellDataPart(bits, mkCellDataPartSymbol(address, bits))
     }
 }
 
