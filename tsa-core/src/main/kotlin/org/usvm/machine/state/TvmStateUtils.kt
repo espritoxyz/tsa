@@ -1024,8 +1024,8 @@ fun TvmState.applySoftConstraints() {
             tvmModels.firstOrNull(),
             newConstraints = emptyList(),
             seeds = softConstraints,
-        ) {
-            ctx.solver<TvmType>().checkWithSoftConstraints(it, softConstraints)
+        ) { query, toQuery ->
+            ctx.solver<TvmType>().checkWithSoftConstraints(query, softConstraints.map(toQuery))
         }
     when (solverResult) {
         is USatResult -> {

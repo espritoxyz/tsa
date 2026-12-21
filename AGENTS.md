@@ -20,6 +20,7 @@ that matches the task and follow links only as far as the task needs.
 |---|---|
 | Build, test, lint, add a test | [agents/development.md](agents/development.md) |
 | Implement a feature (new instruction, new TVM behavior) | [agents/implementing-features.md](agents/implementing-features.md) |
+| Change engine code: conventions the compiler does not enforce | [agents/conventions.md](agents/conventions.md) |
 | Run an analysis with the CLI | [agents/running-analysis.md](agents/running-analysis.md) |
 | Decide whether an analysis run is good enough | [agents/evaluating-quality.md](agents/evaluating-quality.md) |
 | A run is bad: find out why | [agents/diagnosing.md](agents/diagnosing.md) |
