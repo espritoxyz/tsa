@@ -65,22 +65,13 @@ class TvmPathConstraints(
     /**
      * Constraints with the free values known to [composer] replaced by constants, plus [newBindings]: the equalities
      * that tie these free values to the constants, so that models keep satisfying the original constraints.
-     * The bindings are not composed. Type and equality constraints are shared with this object, which must not be
-     * used afterwards.
+     * The bindings are not composed.
      */
     fun substituted(
         composer: TvmPartialComposer,
         newBindings: List<UBoolExpr>,
     ): TvmPathConstraints {
-        val result =
-            TvmPathConstraints(
-                ctx = ctx,
-                ownership = ownership,
-                equalityConstraints = equalityConstraints,
-                typeConstraints = typeConstraints,
-                numericConstraints = UNumericConstraints(ctx, sort = ctx.bv32Sort, ownership = ownership),
-                tvmSoftConstraints = tvmSoftConstraints,
-            )
+        val result = withTvmConstraints(emptyList())
         for (constraint in tvmConstraintsSequence()) {
             if (constraint in fixationBindings) {
                 result.addBinding(constraint)

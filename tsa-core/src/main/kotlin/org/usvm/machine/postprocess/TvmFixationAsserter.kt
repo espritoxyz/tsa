@@ -2,10 +2,12 @@ package org.usvm.machine.postprocess
 
 import mu.KLogging
 import org.usvm.UBoolExpr
+import org.usvm.forkblacklists.UForkBlackList
 import org.usvm.isTrue
 import org.usvm.machine.TvmContext
 import org.usvm.machine.TvmStepScopeManager
 import org.usvm.machine.slicing.checkSliced
+import org.usvm.machine.state.TvmState
 import org.usvm.machine.state.killCurrentState
 import org.usvm.machine.types.TvmType
 import org.usvm.model.UModelBase
@@ -15,12 +17,21 @@ import org.usvm.solver.USatResult
  * Asserts fixations of postprocessing on the state of [scope]. With [substitute], the fixed free values are
  * substituted into the path constraints, and only short equalities binding them to the constants are added;
  * otherwise the fixations are asserted as constraints.
+ *
+ * A substitution replaces the path constraints, so it produces a new state with a new [scope]: postprocessing
+ * must continue with [scope] and [state] of the asserter after each [assert].
  */
 class TvmFixationAsserter(
     private val ctx: TvmContext,
-    private val scope: TvmStepScopeManager,
+    initialScope: TvmStepScopeManager,
     private val substitute: Boolean,
 ) {
+    var scope: TvmStepScopeManager = initialScope
+        private set
+
+    val state: TvmState
+        get() = scope.calcOnState { this }
+
     private var substitution = TvmFixationSubstitution()
 
     /** @return `null` if the fixation contradicts the path constraints or the solver cannot check it. */
@@ -76,8 +87,8 @@ class TvmFixationAsserter(
         }
 
         substitution = newSubstitution
-        state.pathConstraints = newPathConstraints
-        state.models = newModels
+        val newState = state.clone(newPathConstraints).also { it.models = newModels }
+        scope = TvmStepScopeManager(newState, UForkBlackList.createDefault(), scope.allowFailuresOnCurrentStep)
         return Unit
     }
 

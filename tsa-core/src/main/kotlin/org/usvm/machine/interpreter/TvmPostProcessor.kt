@@ -132,10 +132,11 @@ class TvmPostProcessor(
 
             state.isExceptional = oldIsExceptional
 
+            // a substitution of fixed values replaces the state: from here on, the current one is in the asserter
             val asserter = TvmFixationAsserter(ctx, scope, tvmOptions.substituteFixedValuesInPostprocess)
 
             // must be asserted first
-            assertFixation(scope, asserter) { resolver ->
+            assertFixation(asserter) { scope, resolver ->
                 generateRandomAddressConstraint(scope)?.let { FixationResult.residual(it) }
             } ?: run {
                 logger.debug("Cannot assert random address constraints")
@@ -143,34 +144,34 @@ class TvmPostProcessor(
             }
 
             // In some cases, public keys may be included in the hashed values
-            assertFixation(scope, asserter) { resolver ->
+            assertFixation(asserter) { scope, resolver ->
                 generatePublicKeyConstraints(scope)
             } ?: run {
                 logger.debug("Cannot assert public key constraints")
                 return null
             }
 
-            postprocessDeferredEvalSymbols(state, scope, asserter)
+            postprocessDeferredEvalSymbols(asserter)
                 ?: return null
 
             // must be asserted separately since it relies on correct hash values
-            assertFixation(scope, asserter) { resolver ->
+            assertFixation(asserter) { scope, resolver ->
                 generateSignatureConstraints(scope, resolver)
             } ?: run {
                 logger.debug("Cannot assert signature constraints")
                 return null
             }
 
-            val structuralConstraintsHolder = state.structuralConstraintsHolder
-            structuralConstraintsHolder.applyTo(scope)
+            val resultState = asserter.state
+            resultState.structuralConstraintsHolder.applyTo(asserter.scope)
                 ?: run {
                     logger.debug("Cannot assert structural constraints")
                     return null
                 }
 
-            state.resolvedAuthValues = enumerateAuthValues(state)
+            resultState.resolvedAuthValues = enumerateAuthValues(resultState)
 
-            return state
+            return resultState
         }
 
     data class CollectDepRefResult(
@@ -191,12 +192,10 @@ class TvmPostProcessor(
      * `h` depends on `s`
      *
      */
-    private fun postprocessDeferredEvalSymbols(
-        state: TvmState,
-        scope: TvmStepScopeManager,
-        asserter: TvmFixationAsserter,
-    ): Unit? {
-        val deferredEvalSymbols = collectDeferredEvalSymbols(state)
+    private fun postprocessDeferredEvalSymbols(asserter: TvmFixationAsserter): Unit? {
+        // the dependencies are found before any substitution, the state changes only in the loop below
+        val scope = asserter.scope
+        val deferredEvalSymbols = collectDeferredEvalSymbols(asserter.state)
 
         /*
             In this section, we say that expression A *depends* on expression B
@@ -227,14 +226,15 @@ class TvmPostProcessor(
 
         val processOrder = splitIntoLayers(deferredEvalSymbols, deferredEvalSymbolDependency)
         for (layer in processOrder) {
+            val layerScope = asserter.scope
             val resolver =
-                scope.calcOnState {
-                    TvmTestStateResolver(ctx, tvmModels.first(), state)
+                layerScope.calcOnState {
+                    TvmTestStateResolver(ctx, tvmModels.first(), this)
                 }
             var toAssert = FixationResult.EMPTY
             for (expr in layer) {
                 val fixation =
-                    expr.createFixation(scope, resolver, this)
+                    expr.createFixation(layerScope, resolver, this)
                         ?: run {
                             logger.debug { "Cannot create fixation constraint for ${expr.javaClass.simpleName}" }
                             return null
@@ -398,16 +398,16 @@ class TvmPostProcessor(
     }
 
     private fun assertFixation(
-        scope: TvmStepScopeManager,
         asserter: TvmFixationAsserter,
-        fixationBuilder: (TvmTestStateResolver) -> FixationResult?,
+        fixationBuilder: (TvmStepScopeManager, TvmTestStateResolver) -> FixationResult?,
     ): Unit? {
+        val scope = asserter.scope
         val resolver =
             scope.calcOnState {
                 TvmTestStateResolver(ctx, tvmModels.first(), this)
             }
         val fixation =
-            fixationBuilder(resolver)
+            fixationBuilder(scope, resolver)
                 ?: return null
 
         return asserter.assert(fixation)
