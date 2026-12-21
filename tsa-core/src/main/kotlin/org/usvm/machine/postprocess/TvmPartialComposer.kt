@@ -1,22 +1,19 @@
 package org.usvm.machine.postprocess
 
-import io.ksmt.expr.KInterpretedValue
 import io.ksmt.sort.KBoolSort
 import io.ksmt.sort.KBvSort
 import io.ksmt.utils.uncheckedCast
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.persistentHashMapOf
-import org.usvm.UAddressSort
+import org.ton.bytecode.TvmCodeBlock
 import org.usvm.UBoolExpr
-import org.usvm.UBoolSort
 import org.usvm.UBvSort
-import org.usvm.UConcreteHeapRef
+import org.usvm.UCollectionReading
+import org.usvm.UComposer
 import org.usvm.UExpr
-import org.usvm.UExprTransformer
 import org.usvm.UIndexedMethodReturnValue
 import org.usvm.UIsSubtypeExpr
 import org.usvm.UIsSupertypeExpr
-import org.usvm.UNullRef
 import org.usvm.URegisterReading
 import org.usvm.USort
 import org.usvm.UTrackedSymbol
@@ -35,6 +32,9 @@ import org.usvm.collection.set.primitive.UInputSetReading
 import org.usvm.collection.set.ref.UAllocatedRefSetWithInputElementsReading
 import org.usvm.collection.set.ref.UInputRefSetWithAllocatedElementsReading
 import org.usvm.collection.set.ref.UInputRefSetWithInputElementsReading
+import org.usvm.collections.immutable.internal.MutabilityOwnership
+import org.usvm.constraints.UEqualityConstraints
+import org.usvm.constraints.UTypeConstraints
 import org.usvm.machine.TvmContext
 import org.usvm.machine.TvmSizeSort
 import org.usvm.machine.intblast.TvmMultiplication
@@ -46,7 +46,10 @@ import org.usvm.machine.state.hash.TvmConstantHashSymbol
 import org.usvm.machine.state.hash.TvmSymbolicHashSymbol
 import org.usvm.machine.state.hash.transformDefault
 import org.usvm.machine.types.TvmType
+import org.usvm.memory.UMemory
 import org.usvm.memory.UPinpointUpdateNode
+import org.usvm.memory.USymbolicCollection
+import org.usvm.memory.USymbolicCollectionId
 import org.usvm.regions.Region
 import java.math.BigInteger
 
@@ -104,16 +107,18 @@ class TvmFixationSubstitution private constructor(
  * a concatenation of constants and extracts of the original value. The expressions over them are rebuilt with
  * simplification, so constant subexpressions fold.
  *
- * Unlike the model composer, it keeps unknown values as they are, and it does not look inside collection readings
- * other than input fields: such a reading stays unchanged, which is sound since the fixed values stay asserted
- * by separate equalities.
+ * Collection readings are composed by [UComposer] over an empty symbolic memory: the updates of a collection are
+ * replayed with composed keys, values and guards, writes that cannot hit the read key are dropped, and the rest
+ * is read back as a reading of the same initial collection. Unknown values stay as they are.
  */
 class TvmPartialComposer(
     override val ctx: TvmContext,
     private val substitution: TvmFixationSubstitution,
-) : UExprTransformer<TvmType, TvmSizeSort>(ctx),
+    ownership: MutabilityOwnership = MutabilityOwnership(),
+) : UComposer<TvmType, TvmSizeSort>(ctx, emptyMemory(ctx, ownership), ownership),
     TvmTransformer {
-    fun <Sort : USort> compose(expr: UExpr<Sort>): UExpr<Sort> = if (substitution.isEmpty) expr else apply(expr)
+    override fun <Sort : USort> compose(expr: UExpr<Sort>): UExpr<Sort> =
+        if (substitution.isEmpty) expr else apply(expr)
 
     private fun <Sort : USort> substituteOrKeep(
         expr: UExpr<Sort>,
@@ -164,8 +169,81 @@ class TvmPartialComposer(
             checkNotNull(result)
         }
 
+    /**
+     * [UComposer] rebuilds a collection reading even if nothing in it changes, and collections are not interned,
+     * so the result would be a new expression equal to [expr] only semantically.
+     */
+    private inline fun <Id : USymbolicCollectionId<Key, Sort, Id>, Key, Sort : USort> composeReading(
+        expr: UCollectionReading<Id, Key, Sort>,
+        key: Key,
+        compose: () -> UExpr<Sort>,
+    ): UExpr<Sort> = if (isUnchanged(expr.collection, key)) expr else compose()
+
+    private fun <Id : USymbolicCollectionId<Key, Sort, Id>, Key, Sort : USort> isUnchanged(
+        collection: USymbolicCollection<Id, Key, Sort>,
+        key: Key,
+    ): Boolean {
+        val keyInfo = collection.collectionId.keyInfo()
+        if (keyInfo.mapKey(key, this) != key) {
+            return false
+        }
+        return collection.updates.all { update ->
+            update is UPinpointUpdateNode<Key, Sort> &&
+                keyInfo.mapKey(update.key, this) == update.key &&
+                apply(update.guard) == update.guard &&
+                update.value(update.key, composer = null).let { apply(it) == it }
+        }
+    }
+
+    // the key is taken from the original reading: it requires that no update hits the address
     override fun <Field, Sort : USort> transform(expr: UInputFieldReading<Field, Sort>): UExpr<Sort> =
-        substituteOrKeep(expr, atomKey(expr))
+        substituteOrKeep(composeReading(expr, expr.address) { super<UComposer>.transform(expr) }, atomKey(expr))
+
+    override fun transform(expr: UInputArrayLengthReading<TvmType, TvmSizeSort>): UExpr<TvmSizeSort> =
+        composeReading(expr, expr.address) { super<UComposer>.transform(expr) }
+
+    override fun <Sort : USort> transform(expr: UInputArrayReading<TvmType, Sort, TvmSizeSort>): UExpr<Sort> =
+        composeReading(expr, expr.address to expr.index) { super<UComposer>.transform(expr) }
+
+    override fun <Sort : USort> transform(expr: UAllocatedArrayReading<TvmType, Sort, TvmSizeSort>): UExpr<Sort> =
+        composeReading(expr, expr.index) { super<UComposer>.transform(expr) }
+
+    override fun <KeySort : USort, Sort : USort, Reg : Region<Reg>> transform(
+        expr: UAllocatedMapReading<TvmType, KeySort, Sort, Reg>,
+    ): UExpr<Sort> = composeReading(expr, expr.key) { super<UComposer>.transform(expr) }
+
+    override fun <KeySort : USort, Sort : USort, Reg : Region<Reg>> transform(
+        expr: UInputMapReading<TvmType, KeySort, Sort, Reg>,
+    ): UExpr<Sort> = composeReading(expr, expr.address to expr.key) { super<UComposer>.transform(expr) }
+
+    override fun <Sort : USort> transform(expr: UAllocatedRefMapWithInputKeysReading<TvmType, Sort>): UExpr<Sort> =
+        composeReading(expr, expr.keyRef) { super<UComposer>.transform(expr) }
+
+    override fun <Sort : USort> transform(expr: UInputRefMapWithAllocatedKeysReading<TvmType, Sort>): UExpr<Sort> =
+        composeReading(expr, expr.mapRef) { super<UComposer>.transform(expr) }
+
+    override fun <Sort : USort> transform(expr: UInputRefMapWithInputKeysReading<TvmType, Sort>): UExpr<Sort> =
+        composeReading(expr, expr.mapRef to expr.keyRef) { super<UComposer>.transform(expr) }
+
+    override fun transform(expr: UInputMapLengthReading<TvmType, TvmSizeSort>): UExpr<TvmSizeSort> =
+        composeReading(expr, expr.address) { super<UComposer>.transform(expr) }
+
+    override fun <ElemSort : USort, Reg : Region<Reg>> transform(
+        expr: UAllocatedSetReading<TvmType, ElemSort, Reg>,
+    ): UBoolExpr = composeReading(expr, expr.element) { super<UComposer>.transform(expr) }
+
+    override fun <ElemSort : USort, Reg : Region<Reg>> transform(
+        expr: UInputSetReading<TvmType, ElemSort, Reg>,
+    ): UBoolExpr = composeReading(expr, expr.address to expr.element) { super<UComposer>.transform(expr) }
+
+    override fun transform(expr: UAllocatedRefSetWithInputElementsReading<TvmType>): UBoolExpr =
+        composeReading(expr, expr.elementRef) { super<UComposer>.transform(expr) }
+
+    override fun transform(expr: UInputRefSetWithAllocatedElementsReading<TvmType>): UBoolExpr =
+        composeReading(expr, expr.setRef) { super<UComposer>.transform(expr) }
+
+    override fun transform(expr: UInputRefSetWithInputElementsReading<TvmType>): UBoolExpr =
+        composeReading(expr, expr.setRef to expr.elementRef) { super<UComposer>.transform(expr) }
 
     override fun <Sort : USort> transform(expr: UTrackedSymbol<Sort>): UExpr<Sort> =
         substituteOrKeep(expr, FixationAtomKey.Mock(expr))
@@ -192,77 +270,20 @@ class TvmPartialComposer(
 
     override fun <Sort : KBvSort> transform(expr: TvmSignedModulo<Sort>): UExpr<Sort> = transformDefault(expr)
 
+    // the state memory is not available here: registers and types are kept as they are
     override fun <Sort : USort> transform(expr: URegisterReading<Sort>): UExpr<Sort> = expr
-
-    override fun <Sort : USort> transform(expr: UAllocatedArrayReading<TvmType, Sort, TvmSizeSort>): UExpr<Sort> = expr
-
-    override fun <Sort : USort> transform(expr: UInputArrayReading<TvmType, Sort, TvmSizeSort>): UExpr<Sort> = expr
-
-    override fun transform(expr: UInputArrayLengthReading<TvmType, TvmSizeSort>): UExpr<TvmSizeSort> = expr
-
-    override fun <KeySort : USort, Sort : USort, Reg : Region<Reg>> transform(
-        expr: UAllocatedMapReading<TvmType, KeySort, Sort, Reg>,
-    ): UExpr<Sort> = expr
-
-    override fun <KeySort : USort, Sort : USort, Reg : Region<Reg>> transform(
-        expr: UInputMapReading<TvmType, KeySort, Sort, Reg>,
-    ): UExpr<Sort> = expr
-
-    override fun <Sort : USort> transform(expr: UAllocatedRefMapWithInputKeysReading<TvmType, Sort>): UExpr<Sort> = expr
-
-    override fun <Sort : USort> transform(expr: UInputRefMapWithAllocatedKeysReading<TvmType, Sort>): UExpr<Sort> = expr
-
-    override fun <Sort : USort> transform(expr: UInputRefMapWithInputKeysReading<TvmType, Sort>): UExpr<Sort> = expr
-
-    override fun transform(expr: UInputMapLengthReading<TvmType, TvmSizeSort>): UExpr<TvmSizeSort> = expr
-
-    /**
-     * A key set of an allocated dictionary starts empty, so the reading is determined by the writes in its updates.
-     * When the read key and the keys of all writes become constants, the reading folds; otherwise it is kept,
-     * since a partially substituted chain of `ite`s may be harder for the solver than the array reading.
-     */
-    override fun <ElemSort : USort, Reg : Region<Reg>> transform(
-        expr: UAllocatedSetReading<TvmType, ElemSort, Reg>,
-    ): UBoolExpr {
-        val key: UExpr<ElemSort> = compose(expr.element)
-        if (!key.isConstant()) {
-            return expr
-        }
-        var result: UBoolExpr = ctx.falseExpr
-        // the updates are iterated from the oldest one
-        for (update in expr.collection.updates) {
-            if (update !is UPinpointUpdateNode<UExpr<ElemSort>, UBoolSort>) {
-                return expr
-            }
-            val updateKey: UExpr<ElemSort> = compose(update.key)
-            if (!updateKey.isConstant()) {
-                return expr
-            }
-            val guard = compose(update.guard)
-            val value = compose(update.value(update.key, composer = null))
-            val keyMatches: UBoolExpr = ctx.mkEq(updateKey, key)
-            result = ctx.mkIte(ctx.mkAnd(guard, keyMatches), value, result)
-        }
-        return result
-    }
-
-    override fun <ElemSort : USort, Reg : Region<Reg>> transform(
-        expr: UInputSetReading<TvmType, ElemSort, Reg>,
-    ): UBoolExpr = expr
-
-    override fun transform(expr: UAllocatedRefSetWithInputElementsReading<TvmType>): UBoolExpr = expr
-
-    override fun transform(expr: UInputRefSetWithAllocatedElementsReading<TvmType>): UBoolExpr = expr
-
-    override fun transform(expr: UInputRefSetWithInputElementsReading<TvmType>): UBoolExpr = expr
-
-    private fun UExpr<*>.isConstant(): Boolean = this is KInterpretedValue<*>
 
     override fun transform(expr: UIsSubtypeExpr<TvmType>): UBoolExpr = expr
 
     override fun transform(expr: UIsSupertypeExpr<TvmType>): UBoolExpr = expr
-
-    override fun transform(expr: UConcreteHeapRef): UExpr<UAddressSort> = expr
-
-    override fun transform(expr: UNullRef): UExpr<UAddressSort> = expr
 }
+
+private fun emptyMemory(
+    ctx: TvmContext,
+    ownership: MutabilityOwnership,
+): UMemory<TvmType, TvmCodeBlock> =
+    UMemory(
+        ctx,
+        ownership,
+        UTypeConstraints(ownership, ctx.typeSystem(), UEqualityConstraints(ctx, ownership)),
+    )

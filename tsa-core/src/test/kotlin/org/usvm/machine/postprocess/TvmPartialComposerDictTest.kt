@@ -171,6 +171,34 @@ class TvmPartialComposerDictTest {
         }
 
     @Test
+    fun `input dictionary key set reading drops writes of other fixed keys`() =
+        with(ctx) {
+            val dict = memory.allocStatic(TvmDictCellType)
+            val k1 = key("k1")
+            val k2 = key("k2")
+            val k3 = key("k3")
+            val k4 = key("k4")
+            memory.write(entry(dict, k1), trueExpr, trueExpr)
+            memory.write(entry(dict, k2), falseExpr, trueExpr)
+            val hit = containsKey(dict, k3)
+            val miss = containsKey(dict, k4)
+
+            val fixation =
+                fixationOf(k1, value(1)) and fixationOf(k2, value(2)) and fixationOf(k3, value(1)) and
+                    fixationOf(k4, value(5))
+            val composer = composerOf(fixation)
+            val composedHit = composer.compose(hit)
+            val composedMiss = composer.compose(miss)
+
+            assertEquivalentUnder(fixation, hit, composedHit)
+            assertEquivalentUnder(fixation, miss, composedMiss)
+            assertEquals(trueExpr, composedHit)
+            val missReading = assertIs<UInputSetReading<*, *, *>>(composedMiss)
+            assertEquals(value(5), missReading.element)
+            assertEquals(0, missReading.collection.updates.count())
+        }
+
+    @Test
     fun `input dictionary membership conditions fold when keys are fixed`() =
         with(ctx) {
             val root = TypedDictKey(key("root"), DictKeyKind.UNSIGNED_INT)

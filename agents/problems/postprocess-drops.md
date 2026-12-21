@@ -71,9 +71,12 @@ and every postprocess step treats null as death. UNKNOWN is never kept as "maybe
 4. Substitution of fixed values (`TvmOptions.substituteFixedValuesInPostprocess`, on by default):
    `TvmFixationAsserter` accumulates the fixations into a `TvmFixationSubstitution`, rewrites the path
    constraints with `TvmPartialComposer` (fixed values become constants, a partially fixed value becomes a
-   concatenation of constants and extracts; key set readings of allocated dictionaries fold when all keys are
-   known) and adds short binding equalities `atom == constant` (`TvmPathConstraints.fixationBindings`, never
-   rewritten) so that models keep satisfying the original constraints. It checks the solver only if the current
+   concatenation of constants and extracts). `TvmPartialComposer` extends `UComposer` over an empty symbolic
+   memory: a collection reading is rebuilt by replaying its updates with composed keys, values and guards, so
+   writes that cannot hit the read key are dropped, a write that surely hits it gives its value, and the rest
+   stays a reading of the same initial collection. `TvmFixationAsserter` also adds short binding equalities
+   `atom == constant` (`TvmPathConstraints.fixationBindings`, never rewritten) so that models keep satisfying
+   the original constraints. It checks the solver only if the current
    models violate the new equalities or the residual. With the flag off, fixations are asserted as constraints.
    With `TvmOptions.performAdditionalChecksWhileResolving` it checks after every substitution that the model
    satisfies the original constraints together with the fixation, and fails with
@@ -151,8 +154,5 @@ fails.
 - **The hash of an empty dictionary cannot be fixed.** `transformTestDictCellIntoCell` fails with
   `Check failed` on a dictionary without entries (an empty `HashmapE` has no root cell), so postprocessing a
   state that hashes a dictionary whose model is empty throws.
-- **Substitution does not look inside collection readings except input fields and allocated key sets.**
-  Readings of input key sets, dictionary values and other collections stay as they are, even when their keys
-  become constants. A key set reading of an allocated dictionary folds only when the read key and the keys of
-  all writes are known; a partially known chain stays a reading, since a chain of `ite`s may be harder for the
-  solver than the array reading.
+- **Substitution keeps registers and type constraints.** `TvmPartialComposer` has no state memory, so
+  `URegisterReading`, `UIsSubtypeExpr` and `UIsSupertypeExpr` stay as they are.
