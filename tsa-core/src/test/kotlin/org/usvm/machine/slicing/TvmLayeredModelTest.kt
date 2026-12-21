@@ -3,16 +3,21 @@ package org.usvm.machine.slicing
 import io.ksmt.expr.KExpr
 import io.ksmt.sort.KBoolSort
 import io.ksmt.sort.KBvSort
+import org.ton.bytecode.TvmFieldImpl
+import org.usvm.INITIAL_STATIC_ADDRESS
 import org.usvm.UTrackedSymbol
+import org.usvm.api.readField
 import org.usvm.collections.immutable.internal.MutabilityOwnership
 import org.usvm.isTrue
 import org.usvm.machine.TvmComponents
 import org.usvm.machine.TvmContext
 import org.usvm.machine.TvmOptions
 import org.usvm.machine.state.TvmPathConstraints
+import org.usvm.machine.types.TvmCellType
 import org.usvm.machine.types.TvmModel
 import org.usvm.machine.types.TvmType
 import org.usvm.machine.types.wrap
+import org.usvm.memory.UMemory
 import org.usvm.solver.USatResult
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -86,5 +91,73 @@ class TvmLayeredModelTest {
             assertEquals(oldZ, combined.eval(z))
             assertTrue(combined.eval(newConstraint).isTrue)
             assertTrue(combined.eval(zConstraint).isTrue)
+        }
+
+    // the engine reads cell data only through TvmCellDataFieldManager; an equal field gives the same reading here
+    private val cellData =
+        with(ctx) {
+            val memory = UMemory<TvmType, Any?>(this, MutabilityOwnership(), pathConstraints().typeConstraints)
+            memory.readField(mkConcreteHeapRef(INITIAL_STATIC_ADDRESS), TvmFieldImpl(TvmCellType, "data"), cellDataSort)
+        }
+
+    /** Bits [low]..[high] of [cellData] taken the way slice loads take them: a shift and an extract. */
+    private fun dataBits(
+        high: Int,
+        low: Int,
+    ): KExpr<KBvSort> =
+        with(ctx) {
+            mkBvExtractExpr(high - low, 0, mkBvLogicalShiftRightExpr(cellData, mkBv(low, cellDataSort)))
+        }
+
+    private fun bitsEqual(
+        high: Int,
+        low: Int,
+        value: Int,
+    ) = with(ctx) { dataBits(high, low) eq mkBv(value, (high - low + 1).toUInt()) }
+
+    @Test
+    fun `loads of different bits of a cell do not relate constraints`() =
+        with(ctx) {
+            val lowByte = bitsEqual(7, 0, 5)
+            val nextByte = bitsEqual(15, 8, 6)
+            val pc = pathConstraints(lowByte, nextByte)
+
+            val maybeBit = bitsEqual(16, 16, 1)
+            assertEquals(emptyList(), pc.sliceRelatedTo(this, listOf(maybeBit))?.constraints)
+
+            val overlapping = bitsEqual(11, 4, 0)
+            assertEquals(setOf(lowByte, nextByte), pc.sliceRelatedTo(this, listOf(overlapping))?.constraints?.toSet())
+
+            val wholeData = mkBvUnsignedGreaterExpr(cellData, mkBv(0, cellDataSort))
+            assertEquals(setOf(lowByte, nextByte), pc.sliceRelatedTo(this, listOf(wholeData))?.constraints?.toSet())
+        }
+
+    @Test
+    fun `combined model takes solved bits of cell data from the new model and the other bits from the old one`() =
+        with(ctx) {
+            val lowByte = bitsEqual(7, 0, 5)
+            val nextByte = bitsEqual(15, 8, 6)
+            val pc = pathConstraints(lowByte, nextByte)
+            val oldModel = solve(pc)
+
+            val maybeBit = bitsEqual(16, 16, 1)
+            val slice = pc.sliceRelatedTo(this, listOf(maybeBit))!!
+            val newModel = solve(pc.withTvmConstraints(slice.constraints + maybeBit))
+            val combined = oldModel.combinedWith(this, newModel, slice.symbols)
+
+            assertTrue(combined.eval(lowByte).isTrue)
+            assertTrue(combined.eval(nextByte).isTrue)
+            assertTrue(combined.eval(maybeBit).isTrue)
+
+            val newLowByte = bitsEqual(3, 0, 9)
+            val relatedSlice = pathConstraints(maybeBit).sliceRelatedTo(this, listOf(newLowByte))!!
+            val newerModel = solve(pathConstraints(maybeBit).withTvmConstraints(relatedSlice.constraints + newLowByte))
+            val combinedTwice = combined.combinedWith(this, newerModel, relatedSlice.symbols)
+
+            assertTrue(combinedTwice.eval(newLowByte).isTrue)
+            assertTrue(combinedTwice.eval(nextByte).isTrue)
+            assertTrue(combinedTwice.eval(maybeBit).isTrue)
+            // bits next to the newly solved ones still come from the first model: 5 has zero high bits
+            assertEquals(mkBv(0, 4u), combinedTwice.eval(dataBits(7, 4)))
         }
 }

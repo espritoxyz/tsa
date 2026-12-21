@@ -1,6 +1,7 @@
 package org.usvm.machine.slicing
 
 import org.usvm.UBoolExpr
+import org.usvm.UConcreteHeapAddress
 import org.usvm.machine.TvmContext
 import org.usvm.machine.state.TvmPathConstraints
 
@@ -22,7 +23,7 @@ fun TvmPathConstraints.sliceRelatedTo(
     ctx: TvmContext,
     seeds: Collection<UBoolExpr>,
 ): TvmConstraintSlice? {
-    val symbols = mutableSetOf<TvmSymbolKey>()
+    val symbols = TvmSymbolKeySet()
     for (seed in seeds) {
         symbols += collectSymbolKeys(ctx, seed) ?: return null
     }
@@ -42,5 +43,26 @@ fun TvmPathConstraints.sliceRelatedTo(
         unrelated = rest.toMutableList()
     } while (connected.isNotEmpty())
 
-    return TvmConstraintSlice(constraints, symbols)
+    return TvmConstraintSlice(constraints, symbols.keys)
+}
+
+/** Keys with a membership test by [overlaps]: bits of cell data are related to every overlapping range. */
+private class TvmSymbolKeySet {
+    val keys = mutableSetOf<TvmSymbolKey>()
+    private val cellDataBits = mutableMapOf<UConcreteHeapAddress, MutableList<TvmSymbolKey.CellDataBits>>()
+
+    operator fun plusAssign(added: Collection<TvmSymbolKey>) {
+        for (key in added) {
+            if (keys.add(key) && key is TvmSymbolKey.CellDataBits) {
+                cellDataBits.getOrPut(key.address) { mutableListOf() } += key
+            }
+        }
+    }
+
+    operator fun contains(key: TvmSymbolKey): Boolean =
+        if (key is TvmSymbolKey.CellDataBits) {
+            cellDataBits[key.address].orEmpty().any { it.overlaps(key) }
+        } else {
+            key in keys
+        }
 }

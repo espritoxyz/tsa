@@ -90,7 +90,13 @@ slice of the path related to the new constraints: the constraints connected to t
 or through other constraints (`sliceRelatedTo` in `slicing/TvmConstraintSlice.kt`), plus all type and reference
 equality constraints. UNSAT of the slice is UNSAT of the path. A model of the slice is combined with the state's
 model (`TvmModel.combinedWith` in `slicing/TvmLayeredModel.kt`): registers, mocks and input fields keyed by
-`TvmSymbolKey` are read from the model that solved them, everything else from the newest model. On UNKNOWN the
+`TvmSymbolKey` are read from the model that solved them, everything else from the newest model. Cell data is
+keyed by bit ranges (`TvmSymbolKey.CellDataBits`): an `extract` over shifts by constants of the data of an input
+cell depends only on the bits it takes, keys of one cell are related when their ranges overlap, and the combined
+model assembles the data bit by bit from the models that solved each range. So a load of a maybe bit or of a field
+at a constant offset does not pull in the constraints on other fields of the cell. Any other use of the data (a
+shift by a symbolic amount, the data as a whole) keys all its bits, and so do all loads after a field of variable
+length. On UNKNOWN the
 whole path is checked. A path with readings that cannot be keyed (dictionaries, arrays, sets, ranged copies) is
 not sliced. So a hard part of the path (nonlinear arithmetic) reaches the solver only when the new constraint
 is connected to it. When you dump a query for diagnosis, dump the slice too: it is the one solved first.
