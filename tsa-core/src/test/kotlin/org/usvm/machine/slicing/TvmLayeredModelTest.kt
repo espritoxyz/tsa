@@ -1,5 +1,6 @@
 package org.usvm.machine.slicing
 
+import io.ksmt.expr.KApp
 import io.ksmt.expr.KExpr
 import io.ksmt.sort.KBoolSort
 import io.ksmt.sort.KBvSort
@@ -132,6 +133,23 @@ class TvmLayeredModelTest {
             assertEquals(setOf(lowByte, nextByte), pc.sliceRelatedTo(this, listOf(wholeData))?.constraints?.toSet())
         }
 
+    /** Checks [pc] with [newConstraint] as the engine does and returns the model and the constraints sent. */
+    private fun checkSliced(
+        pc: TvmPathConstraints,
+        model: TvmModel,
+        newConstraint: KExpr<KBoolSort>,
+    ): Pair<TvmModel, List<KExpr<KBoolSort>>> {
+        val sent = mutableListOf<KExpr<KBoolSort>>()
+        val result =
+            pc.checkSliced(ctx, model, listOf(newConstraint)) { query, _ ->
+                sent += (query as TvmPathConstraints).tvmConstraintsSequence()
+                solver.check(query)
+            }
+        assertIs<USatResult<TvmModel>>(result)
+        pc += newConstraint
+        return result.model to sent
+    }
+
     @Test
     fun `combined model takes solved bits of cell data from the new model and the other bits from the old one`() =
         with(ctx) {
@@ -141,18 +159,15 @@ class TvmLayeredModelTest {
             val oldModel = solve(pc)
 
             val maybeBit = bitsEqual(16, 16, 1)
-            val slice = pc.sliceRelatedTo(this, listOf(maybeBit))!!
-            val newModel = solve(pc.withTvmConstraints(slice.constraints + maybeBit))
-            val combined = oldModel.combinedWith(this, newModel, slice.symbols)
+            val (combined, _) = checkSliced(pc, oldModel, maybeBit)
 
             assertTrue(combined.eval(lowByte).isTrue)
             assertTrue(combined.eval(nextByte).isTrue)
             assertTrue(combined.eval(maybeBit).isTrue)
 
             val newLowByte = bitsEqual(3, 0, 9)
-            val relatedSlice = pathConstraints(maybeBit).sliceRelatedTo(this, listOf(newLowByte))!!
-            val newerModel = solve(pathConstraints(maybeBit).withTvmConstraints(relatedSlice.constraints + newLowByte))
-            val combinedTwice = combined.combinedWith(this, newerModel, relatedSlice.symbols)
+            val pcWithoutLowByte = pathConstraints(nextByte, maybeBit)
+            val (combinedTwice, _) = checkSliced(pcWithoutLowByte, combined, newLowByte)
 
             assertTrue(combinedTwice.eval(newLowByte).isTrue)
             assertTrue(combinedTwice.eval(nextByte).isTrue)
@@ -160,4 +175,49 @@ class TvmLayeredModelTest {
             // bits next to the newly solved ones still come from the first model: 5 has zero high bits
             assertEquals(mkBv(0, 4u), combinedTwice.eval(dataBits(7, 4)))
         }
+
+    @Test
+    fun `solver gets only the bits of cell data the slice reads`() =
+        with(ctx) {
+            val lowByte = bitsEqual(7, 0, 5)
+            val pc = pathConstraints(lowByte)
+            val oldModel = solve(pc)
+
+            // overlaps the low byte, so its bits 0..3 and 4..7 and the new ones 8..11 are separate parts
+            val overlapping = bitsEqual(11, 4, 0x30)
+            val (model, sent) = checkSliced(pc, oldModel, overlapping)
+
+            assertTrue(sent.isNotEmpty())
+            assertTrue(sent.none { cellData in it.subexpressions() })
+            assertTrue(model.eval(lowByte).isTrue)
+            assertTrue(model.eval(overlapping).isTrue)
+            assertEquals(mkBv(0x305, 12u), model.eval(dataBits(11, 0)))
+        }
+
+    @Test
+    fun `data read as a whole is not split`() =
+        with(ctx) {
+            val lowByte = bitsEqual(7, 0, 5)
+            val pc = pathConstraints(lowByte)
+            val oldModel = solve(pc)
+
+            val wholeData = mkBvUnsignedLessExpr(cellData, mkBv(0x100, cellDataSort))
+            val (model, sent) = checkSliced(pc, oldModel, wholeData)
+
+            assertTrue(sent.all { cellData in it.subexpressions() })
+            assertTrue(model.eval(lowByte).isTrue)
+            assertTrue(model.eval(wholeData).isTrue)
+        }
+
+    private fun KExpr<*>.subexpressions(): Set<KExpr<*>> {
+        val result = mutableSetOf<KExpr<*>>()
+        val stack = ArrayDeque(listOf(this))
+        while (stack.isNotEmpty()) {
+            val expr = stack.removeLast()
+            if (result.add(expr) && expr is KApp<*, *>) {
+                stack.addAll(expr.args)
+            }
+        }
+        return result
+    }
 }

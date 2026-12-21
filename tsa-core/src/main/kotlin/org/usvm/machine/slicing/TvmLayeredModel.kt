@@ -13,6 +13,7 @@ import org.usvm.UExpr
 import org.usvm.UMockEvaluator
 import org.usvm.UMockSymbol
 import org.usvm.USort
+import org.usvm.UTrackedSymbol
 import org.usvm.collection.field.UFieldLValue
 import org.usvm.collection.field.UFieldsRegionId
 import org.usvm.machine.TvmContext
@@ -38,9 +39,10 @@ fun TvmModel.combinedWith(
     ctx: TvmContext,
     solved: UModelBase<TvmType>,
     solvedSymbols: Set<TvmSymbolKey>,
+    cellDataParts: Map<UConcreteHeapAddress, List<TvmCellDataPart>> = emptyMap(),
 ): TvmModel {
     val previous = (regions as? TvmLayeredRegions)?.layers ?: TvmModelLayers(base = this)
-    val layers = previous.withOwner(solved, solvedSymbols)
+    val layers = previous.withOwner(solved, solvedSymbols, cellDataParts)
     val combined =
         TvmModel(
             ctx,
@@ -74,18 +76,27 @@ private class TvmModelLayers(
     /** The models that solved bits of the data of the cell at [address], from the oldest to the newest. */
     fun cellDataOwnersOf(address: UConcreteHeapAddress): List<CellDataOwner> = cellDataOwners[address].orEmpty()
 
+    /**
+     * [model] solved [symbols]. The data of the cells in [cellDataParts] was replaced in the query by the constants
+     * of the parts, so their bits are taken from the values of these constants in [model].
+     */
     fun withOwner(
         model: UModelBase<TvmType>,
         symbols: Set<TvmSymbolKey>,
+        cellDataParts: Map<UConcreteHeapAddress, List<TvmCellDataPart>>,
     ): TvmModelLayers {
         val (cellDataBits, others) = symbols.partition { it is TvmSymbolKey.CellDataBits }
+        val newOwners =
+            cellDataBits.groupBy { (it as TvmSymbolKey.CellDataBits).address }.flatMap { (address, keys) ->
+                cellDataParts[address]?.map { address to CellDataOwner(it.bits, model, it.symbol) }
+                    ?: keys.map { address to CellDataOwner((it as TvmSymbolKey.CellDataBits).bits, model, part = null) }
+            }
         var newCellDataOwners = cellDataOwners
-        for (key in cellDataBits) {
-            key as TvmSymbolKey.CellDataBits
-            val previous = newCellDataOwners[key.address] ?: persistentListOf()
+        for ((address, owner) in newOwners) {
+            val previous = newCellDataOwners[address] ?: persistentListOf()
             // a range covered by the new one is never read again
-            val kept = previous.removeAll { it.bits.first >= key.bits.first && it.bits.last <= key.bits.last }
-            newCellDataOwners = newCellDataOwners.put(key.address, kept.add(CellDataOwner(key.bits, model)))
+            val kept = previous.removeAll { it.bits.first >= owner.bits.first && it.bits.last <= owner.bits.last }
+            newCellDataOwners = newCellDataOwners.put(address, kept.add(owner))
         }
         return TvmModelLayers(
             base,
@@ -96,9 +107,11 @@ private class TvmModelLayers(
     }
 }
 
+/** [model] solved [bits] of cell data: as the constant [part] of these bits, or as the data itself. */
 private class CellDataOwner(
     val bits: IntRange,
     val model: UModelBase<TvmType>,
+    val part: UTrackedSymbol<KBvSort>?,
 )
 
 private class TvmLayeredStack(
@@ -152,10 +165,17 @@ private class TvmLayeredCellDataRegion<Field>(
             owners.fold(baseValue.unsignedValue()) { value, owner ->
                 val mask = owner.bits.mask()
                 val ownerValue =
-                    owner.model
-                        .getRegion(regionId)
-                        .read(key)
-                        .unsignedValue()
+                    if (owner.part != null) {
+                        owner.model
+                            .eval(owner.part)
+                            .unsignedValue()
+                            .shiftLeft(owner.bits.first)
+                    } else {
+                        owner.model
+                            .getRegion(regionId)
+                            .read(key)
+                            .unsignedValue()
+                    }
                 value.andNot(mask).or(ownerValue.and(mask))
             }
         return baseValue.ctx.mkBv(combined, regionId.sort.sizeBits)

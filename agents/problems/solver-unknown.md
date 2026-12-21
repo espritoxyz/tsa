@@ -94,7 +94,12 @@ model (`TvmModel.combinedWith` in `slicing/TvmLayeredModel.kt`): registers, mock
 keyed by bit ranges (`TvmSymbolKey.CellDataBits`): an `extract` over shifts by constants of the data of an input
 cell depends only on the bits it takes, keys of one cell are related when their ranges overlap, and the combined
 model assembles the data bit by bit from the models that solved each range. So a load of a maybe bit or of a field
-at a constant offset does not pull in the constraints on other fields of the cell. Any other use of the data (a
+at a constant offset does not pull in the constraints on other fields of the cell. The slice also splits the data
+of such cells into disjoint parts (`TvmConstraintSlice.cellDataParts`, built in `slicing/TvmCellDataBits.kt`): the
+query gets a fresh constant per part instead of the 1023-bit value, and the combined model takes the bits of the
+data from the values of these constants. A cell whose data the slice reads in any other way (as a whole, at a
+symbolic offset, under writes, inside addresses or account ids) is not split. A caller of `checkSliced` that adds
+constraints of its own to the query must rewrite them with the function `checkSliced` passes to it. Any other use of the data (a
 shift by a symbolic amount, the data as a whole) keys all its bits, and so do all loads after a field of variable
 length. On UNKNOWN the
 whole path is checked. A path with readings that cannot be keyed (dictionaries, arrays, sets, ranged copies) is
