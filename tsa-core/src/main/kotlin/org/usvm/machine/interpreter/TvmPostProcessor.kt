@@ -111,8 +111,8 @@ class TvmPostProcessor(
                     } else {
                         // the model satisfies all the other constraints, so only the slice of the violated ones is solved
                         val solverResult =
-                            newPathConstraints.checkSliced(ctx, someCurrentModel, violatedConstraints) {
-                                solver<TvmType>().check(it)
+                            newPathConstraints.checkSliced(ctx, someCurrentModel, violatedConstraints) { query, _ ->
+                                solver<TvmType>().check(query)
                             }
                         (solverResult as? USatResult)?.model
                             ?: run {

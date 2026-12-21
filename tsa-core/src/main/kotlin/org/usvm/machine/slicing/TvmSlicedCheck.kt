@@ -24,25 +24,33 @@ import org.usvm.solver.UUnsatResult
  *
  * The parts of the path the new constraints do not touch are often the hardest ones (nonlinear arithmetic), and
  * the solver does not have to solve them again on every check.
+ *
+ * [check] gets the query and the rewriting of constraints into its terms (see [TvmConstraintSlice.toQuery]): other
+ * constraints that [check] adds to the query must be rewritten with it.
  */
 fun TvmPathConstraints.checkSliced(
     ctx: TvmContext,
     model: TvmModel?,
     newConstraints: List<UBoolExpr>,
     seeds: Collection<UBoolExpr> = newConstraints,
-    check: (UPathConstraints<TvmType>) -> USolverResult<UModelBase<TvmType>>,
+    check: (UPathConstraints<TvmType>, (UBoolExpr) -> UBoolExpr) -> USolverResult<UModelBase<TvmType>>,
 ): USolverResult<TvmModel> {
     val slice = model?.let { sliceRelatedTo(ctx, seeds) }
     if (model != null && slice != null) {
-        when (val slicedResult = check(withTvmConstraints(slice.constraints + newConstraints))) {
-            is USatResult -> return USatResult(model.combinedWith(ctx, slicedResult.model, slice.symbols))
+        val query = withTvmConstraints((slice.constraints + newConstraints).map(slice::toQuery))
+        when (val slicedResult = check(query, slice::toQuery)) {
+            is USatResult -> {
+                val combined = model.combinedWith(ctx, slicedResult.model, slice.symbols, slice.cellDataParts)
+                return USatResult(combined)
+            }
+
             is UUnsatResult -> return UUnsatResult()
             is UUnknownResult -> Unit
         }
     }
 
     val wholeQuery = clone().also { query -> newConstraints.forEach { query += it } }
-    return when (val result = check(wholeQuery)) {
+    return when (val result = check(wholeQuery) { it }) {
         is USatResult -> USatResult(result.model.wrap(ctx))
         is UUnsatResult -> UUnsatResult()
         is UUnknownResult -> UUnknownResult()
@@ -51,8 +59,8 @@ fun TvmPathConstraints.checkSliced(
 
 /** Checks the path constraints of this state together with [newConstraint], see [checkSliced]. */
 fun TvmState.checkWithNewConstraint(newConstraint: UBoolExpr): USolverResult<TvmModel> =
-    pathConstraints.checkSliced(ctx, tvmModels.firstOrNull(), listOf(newConstraint)) {
-        ctx.solver<TvmType>().check(it)
+    pathConstraints.checkSliced(ctx, tvmModels.firstOrNull(), listOf(newConstraint)) { query, _ ->
+        ctx.solver<TvmType>().check(query)
     }
 
 /**
