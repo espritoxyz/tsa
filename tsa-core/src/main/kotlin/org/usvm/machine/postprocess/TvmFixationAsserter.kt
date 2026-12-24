@@ -69,7 +69,12 @@ class TvmFixationAsserter(
                 val model = state.tvmModels.first()
                 val violated = newPathConstraints.tvmConstraintsSequence().filterNot { model.eval(it).isTrue }.toList()
                 val solver = ctx.solver<TvmType>()
-                val solverResult = newPathConstraints.checkSliced(ctx, model, violated) { solver.check(it) }
+                val solverResult =
+                    newPathConstraints.checkSliced(
+                        ctx,
+                        model,
+                        violated,
+                    ) { query, _ -> solver.check(query) }
                 val newModel =
                     (solverResult as? USatResult)?.model
                         ?: run {
