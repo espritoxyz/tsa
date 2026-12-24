@@ -18,7 +18,6 @@ import org.usvm.test.resolver.TvmTestAuthValue
 import org.usvm.test.resolver.TvmTestIntegerValue
 import org.usvm.test.resolver.exitCode
 import org.usvm.test.resolver.toTvmCell
-import kotlin.test.Ignore
 import kotlin.test.Test
 
 class AuthorizationWhitelistTest {
@@ -71,9 +70,6 @@ class AuthorizationWhitelistTest {
     private val modernJettonWallet = "/contracts/modern-jetton/jetton-wallet.func"
     private val internalTransferOpcode = 0x178d4519
 
-    // Flaky: the enumeration of authorized values can produce an exotic code cell with data of a wrong format,
-    // see "Exotic cells of input data have no format constraints" in agents/tech-debt.md.
-    @Ignore
     @Test
     fun `jetton authorization`() {
         val checker = extractCheckerContractFromResource(whitelistChecker)

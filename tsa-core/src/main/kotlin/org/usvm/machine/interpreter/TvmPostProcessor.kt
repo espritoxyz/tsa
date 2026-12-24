@@ -38,10 +38,8 @@ import org.usvm.machine.state.messages.calculateConcreteForwardFee
 import org.usvm.machine.state.messages.calculateNumberOfBitsInUniqueCells
 import org.usvm.machine.state.messages.calculateNumberOfCellRefsInUniqueCells
 import org.usvm.machine.state.messages.calculateNumberOfUniqueCells
-import org.usvm.machine.state.readCellRef
 import org.usvm.machine.state.slicesDataBitsAreEqual
 import org.usvm.machine.types.TvmType
-import org.usvm.mkSizeExpr
 import org.usvm.solver.USatResult
 import org.usvm.test.resolver.TvmTestAuthValue
 import org.usvm.test.resolver.TvmTestBuilderValue
@@ -291,27 +289,6 @@ class TvmPostProcessor(
         return result
     }
 
-    /**
-     * Fixes whether each cell of the found code [value] is exotic. Without it the enumeration below could exclude
-     * a found code by flipping the kind of one of its cells and keeping its data, which yields a cell that cannot
-     * be built (e.g. an exotic cell with ordinary data).
-     */
-    private fun codeCellKindsAreFixed(
-        scope: TvmStepScopeManager,
-        ref: UHeapRef,
-        value: TvmTestCellValue,
-    ): UBoolExpr =
-        with(ctx) {
-            if (value !is TvmTestDataCellValue) {
-                return trueExpr
-            }
-            val isExotic = scope.calcOnState { fieldManagers.cellExoticFieldManager.readCellIsExotic(this, ref) }
-            value.refs.foldIndexed(isExotic eq mkBool(value.isExotic)) { index, acc, child ->
-                val childRef = scope.calcOnState { readCellRef(ref, mkSizeExpr(index)) }
-                acc and codeCellKindsAreFixed(scope, childRef, child)
-            }
-        }
-
     private fun enumerateAuthValues(state: TvmState): AuthAnalysisResult =
         with(ctx) {
             val tsaAccountId =
@@ -355,8 +332,6 @@ class TvmPostProcessor(
                     val code =
                         resolver.resolveRef(tsaAccountId.code) as? TvmTestCellValue
                             ?: break
-                    scope.assert(codeCellKindsAreFixed(scope, tsaAccountId.code, code))
-                        ?: break
                     val codeEqCs =
                         fixator.fixateConcreteValue(scope, tsaAccountId.code)
                             ?: break
