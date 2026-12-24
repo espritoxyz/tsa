@@ -43,7 +43,7 @@ fun List<Modification>.foldOnSymbols(
 ): List<GuardedTypedDictKey> =
     with(ctx) {
         val (head, tail) = splitHeadTail() ?: return base
-        val tailSymbols = tail.getExplicitlyStoredKeys(ctx)
+        val tailSymbols = tail.foldOnSymbols(ctx, base)
         return when (head) {
             is Modification.Store ->
                 tailSymbols.map { (keySymbol, cond) ->

@@ -13,6 +13,9 @@ import org.usvm.machine.TvmStepScopeManager
 import org.usvm.machine.bigIntValue
 import org.usvm.machine.interpreter.inputdict.EqualToOneOf
 import org.usvm.machine.interpreter.inputdict.InputDict
+import org.usvm.machine.postprocess.FixationResult
+import org.usvm.machine.postprocess.fixationOf
+import org.usvm.machine.postprocess.fixationOfConstraint
 import org.usvm.machine.state.DictId
 import org.usvm.machine.state.allocatedDictContainsKey
 import org.usvm.machine.state.builderToCell
@@ -46,54 +49,64 @@ class TvmValueFixator(
         scope: TvmStepScopeManager,
         ref: UHeapRef,
         compareRecursively: Boolean = true,
-    ): UBoolExpr? {
+    ): UBoolExpr? = fixation(scope, ref, compareRecursively)?.toConstraint(ctx)
+
+    /**
+     * Fixes the value of [ref] to its value in the model. The fixed free values are returned as fixations,
+     * so that the caller can substitute them into the path constraints.
+     */
+    fun fixation(
+        scope: TvmStepScopeManager,
+        ref: UHeapRef,
+        compareRecursively: Boolean = true,
+    ): FixationResult? {
         val value = resolver.resolveRef(ref)
-        return fixateConcreteValue(scope, ref, value, compareRecursively = compareRecursively)
+        return fixation(scope, ref, value, compareRecursively = compareRecursively)
     }
 
-    private fun fixateConcreteValue(
+    private fun fixation(
         scope: TvmStepScopeManager,
         ref: UHeapRef,
         value: TvmTestReferenceValue,
         compareRecursively: Boolean = true,
-    ): UBoolExpr? =
+    ): FixationResult? =
         when (value) {
             is TvmTestDataCellValue -> {
-                fixateConcreteValueForDataCell(scope, ref, value, compareRecursively = compareRecursively)
+                fixationForDataCell(scope, ref, value, compareRecursively = compareRecursively)
             }
 
             is TvmTestSliceValue -> {
-                fixateConcreteValueForSlice(scope, ref, value, compareRecursively)
+                fixationForSlice(scope, ref, value, compareRecursively)
             }
 
             is TvmTestDictCellValue -> {
-                fixateConcreteValueForDictCell(scope, ref, value)
+                fixationForDictCell(scope, ref, value)
             }
 
             is TvmTestBuilderValue -> {
-                fixateConcreteValueForBuilder(scope, ref, value)
+                fixationForBuilder(scope, ref, value)
             }
         }
 
-    private fun fixateConcreteValueForBuilder(
+    private fun fixationForBuilder(
         scope: TvmStepScopeManager,
         ref: UHeapRef,
         value: TvmTestBuilderValue,
-    ): UBoolExpr? {
+    ): FixationResult? {
         require(ref is UConcreteHeapRef) {
             "Unexpected non-concrete builder ref $ref"
         }
 
         val cellRef = scope.builderToCell(ref)
-        return fixateConcreteValueForDataCell(scope, cellRef, value.endCell())
+        return fixationForDataCell(scope, cellRef, value.endCell())
     }
 
-    fun fixateConcreteValueForSlice(
+    private fun fixationForSlice(
         scope: TvmStepScopeManager,
         ref: UHeapRef,
         value: TvmTestSliceValue,
         compareRecursively: Boolean = true,
-    ): UBoolExpr? =
+    ): FixationResult? =
         with(ctx) {
             val modelRef = resolver.eval(ref) as UConcreteHeapRef
 
@@ -129,12 +142,12 @@ class TvmValueFixator(
                     )
 
                 val modelReadResult = readInModelFromTlbFields(cellRef, resolver, tlbStack, symbolicDataLength)
-                val hashFixConstraint =
+                val hashFixation =
                     fixateHashesIfPresentInExpr(scope, modelReadResult.guard)
                         ?: return null
                 val children =
                     modelReadResult.missedSlices.map { (ref, value) ->
-                        fixateConcreteValue(scope, ref, value, compareRecursively = compareRecursively)
+                        fixation(scope, ref, value, compareRecursively = compareRecursively)
                             ?: return@with null
                     }
 
@@ -142,12 +155,10 @@ class TvmValueFixator(
                     error("Inconsistent data read from the model")
                 }
 
-                val dataGuard = children.fold(modelReadResult.guard) { acc, cond -> acc and cond }
-
                 val refs = truncatedCell.refs
 
-                val restGuard =
-                    fixateConcreteValueForDataCell(
+                val restFixation =
+                    fixationForDataCell(
                         scope,
                         cellRef,
                         TvmTestDataCellValue(data = "", refs),
@@ -156,12 +167,13 @@ class TvmValueFixator(
                         compareRecursively = compareRecursively,
                     ) ?: return null
 
-                return dataGuard and restGuard and (ref eq modelRef) and (resolver.eval(cellRef) eq cellRef) and
-                    hashFixConstraint
+                return children.fold(fixationOfConstraint(modelReadResult.guard)) { acc, child -> acc and child } and
+                    restFixation and fixationOfConstraint(ref eq modelRef) and
+                    fixationOfConstraint(resolver.eval(cellRef) eq cellRef) and hashFixation
             }
 
-            val cellGuard =
-                fixateConcreteValueForDataCell(
+            val cellFixation =
+                fixationForDataCell(
                     scope,
                     cellRef,
                     truncateSliceCell(value),
@@ -169,178 +181,146 @@ class TvmValueFixator(
                     refPosSymbolic,
                 ) ?: return null
 
-            (ref eq modelRef) and cellGuard
+            fixationOfConstraint(ref eq modelRef) and cellFixation
         }
 
-    fun fixateHashesIfPresentInExpr(
+    private fun fixateHashesIfPresentInExpr(
         scope: TvmStepScopeManager,
         expr: UExpr<*>,
-    ): UBoolExpr? {
+    ): FixationResult? {
         val hashCollector = HashCollector(ctx)
         hashCollector.apply(expr)
         val foundHashes = hashCollector.collectedHashes
-        val result = mutableListOf<UBoolExpr>()
+        var result = FixationResult.EMPTY
         for (foundHash in foundHashes) {
             scope.calcOnState {
                 if (foundHash !in this.fixatedHashes) {
                     this.fixatedHashes = this.fixatedHashes.add(foundHash)
-                    result.add(
-                        fixateConcreteValue(
-                            scope,
-                            ctx.mkConcreteHeapRef(
-                                this.refToHash
-                                    .toList()
-                                    .single { it.second == foundHash }
-                                    .first,
-                            ),
-                        ) ?: return@calcOnState null,
-                    )
+                    val hashedRef =
+                        ctx.mkConcreteHeapRef(
+                            this.refToHash
+                                .toList()
+                                .single { it.second == foundHash }
+                                .first,
+                        )
+                    result = result and (fixation(scope, hashedRef) ?: return@calcOnState null)
                 }
             } ?: return null
         }
-        return scope.ctx.mkAnd(result)
+        return result
     }
 
-    private fun fixateConcreteValueForDataCell(
+    private fun fixationForDataCell(
         scope: TvmStepScopeManager,
         ref: UHeapRef,
         value: TvmTestDataCellValue,
         dataOffset: UExpr<TvmSizeSort> = ctx.zeroSizeExpr,
         refsOffset: UExpr<TvmSizeSort> = ctx.zeroSizeExpr,
         compareRecursively: Boolean = true,
-    ): UBoolExpr? =
+    ): FixationResult? =
         with(ctx) {
-            val childrenCond =
-                if (compareRecursively) {
-                    value.refs.foldIndexed(trueExpr as UBoolExpr) { index, acc, child ->
-                        val childRef =
-                            scope.calcOnState { readCellRef(ref, mkSizeAddExpr(mkSizeExpr(index), refsOffset)) }
-                        val currentConstraint =
-                            fixateConcreteValue(scope, childRef, child)
-                                ?: return@with null
-                        acc and currentConstraint
-                    }
-                } else {
-                    ctx.trueExpr
+            var result = FixationResult.EMPTY
+            if (compareRecursively) {
+                value.refs.forEachIndexed { index, child ->
+                    val childRef =
+                        scope.calcOnState { readCellRef(ref, mkSizeAddExpr(mkSizeExpr(index), refsOffset)) }
+                    result = result and (fixation(scope, childRef, child) ?: return@with null)
                 }
 
-            val symbolicRefNumber =
-                if (compareRecursively) {
+                val symbolicRefNumber =
                     scope.calcOnState {
                         mkSizeSubExpr(
                             fieldManagers.cellRefsLengthFieldManager.readCellRefLength(this, ref),
                             refsOffset,
                         )
                     }
-                } else {
-                    ctx.zeroSizeExpr
-                }
-            val refCond =
-                if (compareRecursively) {
-                    symbolicRefNumber eq mkSizeExpr(value.refs.size)
-                } else {
-                    ctx.trueExpr
-                }
+                result = result and fixationOf(symbolicRefNumber, mkSizeExpr(value.refs.size))
+            }
 
-            val dataCond =
-                if (!structuralConstraintsOnly) {
-                    val symbolicDataLength =
-                        scope.calcOnState {
-                            mkSizeSubExpr(
-                                fieldManagers.cellDataLengthFieldManager.readCellDataLength(this, ref),
-                                dataOffset,
-                            )
-                        }
+            if (!structuralConstraintsOnly) {
+                val symbolicDataLength =
+                    scope.calcOnState {
+                        mkSizeSubExpr(
+                            fieldManagers.cellDataLengthFieldManager.readCellDataLength(this, ref),
+                            dataOffset,
+                        )
+                    }
 
-                    val bitsCond =
-                        if (value.data.isEmpty()) {
-                            trueExpr
-                        } else {
-                            val label = resolver.hasDataCellLabel(ref)
-                            if (label != null && (dataOffset eq zeroSizeExpr).isTrue) {
-                                val modelReadResult = readInModelFromTlbFields(ref, resolver, label.dataCellStructure)
-                                val children =
-                                    modelReadResult.missedSlices.map { (ref, value) ->
-                                        fixateConcreteValue(
-                                            scope,
-                                            ref,
-                                            value,
-                                            compareRecursively = compareRecursively,
-                                        )
-                                            ?: return@with null
-                                    }
-
-                                val hashFixConstraint =
-                                    fixateHashesIfPresentInExpr(scope, modelReadResult.guard)
-                                        ?: return@with null
-                                children.fold(hashFixConstraint and modelReadResult.guard) { acc, cond -> acc and cond }
-                            } else {
-                                val symbolicData =
-                                    scope.preloadDataBitsFromCellWithoutChecks(ref, dataOffset, value.data.length)
-                                        ?: return@with null
-
-                                val hashFixConstraint =
-                                    fixateHashesIfPresentInExpr(scope, symbolicData)
-                                        ?: return@with null
-                                val concreteData = mkBv(BigInteger(value.data, 2), value.data.length.toUInt())
-                                (symbolicData eq concreteData) and hashFixConstraint
+                if (value.data.isNotEmpty()) {
+                    val label = resolver.hasDataCellLabel(ref)
+                    if (label != null && (dataOffset eq zeroSizeExpr).isTrue) {
+                        val modelReadResult = readInModelFromTlbFields(ref, resolver, label.dataCellStructure)
+                        val children =
+                            modelReadResult.missedSlices.map { (ref, value) ->
+                                fixation(scope, ref, value, compareRecursively = compareRecursively)
+                                    ?: return@with null
                             }
-                        }
 
-                    bitsCond and (symbolicDataLength eq mkSizeExpr(value.data.length))
-                } else {
-                    trueExpr
+                        val hashFixation =
+                            fixateHashesIfPresentInExpr(scope, modelReadResult.guard)
+                                ?: return@with null
+                        result =
+                            children.fold(result and hashFixation and fixationOfConstraint(modelReadResult.guard)) {
+                                acc,
+                                child,
+                                ->
+                                acc and child
+                            }
+                    } else {
+                        val symbolicData =
+                            scope.preloadDataBitsFromCellWithoutChecks(ref, dataOffset, value.data.length)
+                                ?: return@with null
+
+                        val hashFixation =
+                            fixateHashesIfPresentInExpr(scope, symbolicData)
+                                ?: return@with null
+                        val concreteData = mkBv(BigInteger(value.data, 2), value.data.length.toUInt())
+                        result = result and fixationOf(symbolicData, concreteData) and hashFixation
+                    }
                 }
 
-            val isExoticCond =
-                scope.calcOnState {
-                    fieldManagers.cellExoticFieldManager.readCellIsExotic(this, ref) eq mkBool(value.isExotic)
-                }
+                result = result and fixationOf(symbolicDataLength, mkSizeExpr(value.data.length))
+            }
 
-            childrenCond and refCond and dataCond and isExoticCond
+            val isExotic = scope.calcOnState { fieldManagers.cellExoticFieldManager.readCellIsExotic(this, ref) }
+            result and fixationOf(isExotic, mkBool(value.isExotic))
         }
 
-    private fun fixateConcreteValueForDictCell(
+    private fun fixationForDictCell(
         scope: TvmStepScopeManager,
         ref: UHeapRef,
         value: TvmTestDictCellValue,
-    ): UBoolExpr? =
+    ): FixationResult? =
         with(ctx) {
             val keyLength =
                 scope.calcOnState {
                     memory.readField(ref, TvmContext.dictKeyLengthField, sizeSort)
                 }
-            var result = keyLength eq mkSizeExpr(value.keyLength)
+            var result = fixationOf(keyLength, mkSizeExpr(value.keyLength))
 
             val model = resolver.model
             val modelRef = model.eval(ref) as UConcreteHeapRef
 
-            result = result and (ref eq modelRef)
+            result = result and fixationOfConstraint(ref eq modelRef)
 
             val dictId = DictId(value.keyLength)
             val keySort = mkBvSort(value.keyLength.toUInt())
 
             val isInput = scope.calcOnState { inputDictionaryStorage.hasInputDictEntryAtRef(modelRef) }
-            if (!isInput) {
-                val newConditions =
+            val entries =
+                if (!isInput) {
                     fixateAllocatedDictEntries(scope, modelRef, dictId, keySort, ref, value)
-                        ?: return@with null
-                result = result and mkAnd(newConditions)
-            } else {
-                val inputDict =
-                    scope.calcOnState {
-                        val inputDict =
-                            inputDictionaryStorage.memory[modelRef]
-                                ?: error("Input dict not found")
-                        inputDict
-                    }
-                val asserts =
+                } else {
+                    val inputDict =
+                        scope.calcOnState {
+                            val inputDict =
+                                inputDictionaryStorage.memory[modelRef]
+                                    ?: error("Input dict not found")
+                            inputDict
+                        }
                     fixateInputDictEntries(scope, inputDict, modelRef, dictId, value)
-                        ?: return@with null
-                result = result and mkAnd(asserts)
-            }
-
-            return result
+                }
+            result and (entries ?: return@with null)
         }
 
     private fun TvmContext.fixateInputDictEntries(
@@ -349,7 +329,7 @@ class TvmValueFixator(
         ref: UHeapRef,
         dictId: DictId,
         value: TvmTestDictCellValue,
-    ): List<UBoolExpr>? {
+    ): FixationResult? {
         val model = resolver.model
         val beforeFixRootInfo =
             scope.calcOnState { inputDictionaryStorage.getRootInfoByIdOrThrow(inputDict.rootInputDictId) }
@@ -367,7 +347,7 @@ class TvmValueFixator(
                 afterFixRootInfo,
             )
         }
-        val asserts = mutableListOf<UBoolExpr>()
+        var result = FixationResult.EMPTY
         for ((key, condition) in keyEntries) {
             val entryValue =
                 scope.calcOnState {
@@ -376,21 +356,20 @@ class TvmValueFixator(
 
             val concreteKey = TvmTestIntegerValue(model.eval(key.expr).bigIntValue())
 
-            val keyConstraint = model.eval(key.expr) eq key.expr
+            result = result and fixationOf(key.expr, model.eval(key.expr))
 
             val concreteValue = value.entries[concreteKey]
-            asserts.add(keyConstraint)
-            if (concreteValue == null) {
-                asserts.add(condition.not())
-            } else {
-                val valueConstraint =
-                    fixateConcreteValue(scope, entryValue, concreteValue)
-                        ?: return null
-                asserts.add(condition)
-                asserts.add(valueConstraint)
-            }
+            result =
+                if (concreteValue == null) {
+                    result and condition.not()
+                } else {
+                    val valueFixation =
+                        fixation(scope, entryValue, concreteValue)
+                            ?: return null
+                    result and condition and valueFixation
+                }
         }
-        return asserts
+        return result
     }
 
     private fun TvmContext.fixateAllocatedDictEntries(
@@ -400,9 +379,9 @@ class TvmValueFixator(
         keySort: KBvSort,
         ref: UHeapRef,
         value: TvmTestDictCellValue,
-    ): List<UBoolExpr>? {
+    ): FixationResult? {
         val model = resolver.model
-        val asserts = mutableListOf<UBoolExpr>()
+        var result = FixationResult.EMPTY
         val entries =
             scope.calcOnState {
                 dictKeyEntries(model, memory, modelRef, dictId, keySort)
@@ -421,20 +400,19 @@ class TvmValueFixator(
 
             val concreteKey = TvmTestIntegerValue(model.eval(key).bigIntValue())
 
-            val keyConstraint = model.eval(key) eq key
+            result = result and fixationOf(key, model.eval(key))
 
             val concreteValue = value.entries[concreteKey]
-            asserts.add(keyConstraint)
-            if (concreteValue == null) {
-                asserts.add(keyContains.not())
-            } else {
-                val valueConstraint =
-                    fixateConcreteValue(scope, entryValue, concreteValue)
-                        ?: return null
-                asserts.add(keyContains)
-                asserts.add(valueConstraint)
-            }
+            result =
+                if (concreteValue == null) {
+                    result and keyContains.not()
+                } else {
+                    val valueFixation =
+                        fixation(scope, entryValue, concreteValue)
+                            ?: return null
+                    result and keyContains and valueFixation
+                }
         }
-        return asserts
+        return result
     }
 }

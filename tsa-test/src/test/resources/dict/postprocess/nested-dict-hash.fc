@@ -1,0 +1,22 @@
+#include "../../imports/stdlib.fc";
+
+;; An input dictionary whose values are input dictionaries: fixing the hash of the outer dictionary
+;; fixes the entries of the inner one read through it.
+() main(slice in_msg) {
+    cell outer = in_msg~load_dict();
+    int outer_key = in_msg~load_uint(16);
+    int inner_key = in_msg~load_uint(16);
+
+    (slice inner_slot, int found) = outer.udict_get?(16, outer_key);
+    throw_unless(600, found);
+    cell inner = inner_slot~load_dict();
+
+    (slice value, int inner_found) = inner.udict_get?(16, inner_key);
+    throw_unless(601, inner_found);
+    throw_unless(602, value~load_uint(8) == 42);
+
+    int expected_hash = in_msg~load_uint(256);
+    throw_if(603, cell_hash(outer) == expected_hash);
+
+    throw(604);
+}

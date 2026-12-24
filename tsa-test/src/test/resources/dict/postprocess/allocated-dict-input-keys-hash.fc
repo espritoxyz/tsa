@@ -1,0 +1,25 @@
+#include "../../imports/stdlib.fc";
+
+;; A dictionary allocated during the analysis with keys and values from the input: its hash is fixed
+;; in postprocessing together with the keys.
+() main(slice in_msg) {
+    int k1 = in_msg~load_uint(16);
+    int k2 = in_msg~load_uint(16);
+    int k3 = in_msg~load_uint(16);
+    int v = in_msg~load_uint(8);
+
+    cell dict = new_dict();
+    dict~udict_set(16, k1, begin_cell().store_uint(v, 8).end_cell().begin_parse());
+    dict~udict_set(16, k2, begin_cell().store_uint(v + 1, 8).end_cell().begin_parse());
+    (dict, int deleted) = dict.udict_delete?(16, k3);
+
+    (slice first, int found) = dict.udict_get?(16, k1);
+    throw_unless(500, found);
+    throw_if(501, first~load_uint(8) == v + 1);
+
+    int expected_hash = in_msg~load_uint(256);
+    throw_if(502, cell_hash(dict) == expected_hash);
+
+    throw_if(503, deleted);
+    throw(504);
+}

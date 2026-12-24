@@ -251,6 +251,7 @@ import org.usvm.machine.bigIntValue
 import org.usvm.machine.extractMethodIdOrNull
 import org.usvm.machine.fields.TvmFieldManagers
 import org.usvm.machine.intValue
+import org.usvm.machine.postprocess.countCollectionReadings
 import org.usvm.machine.state.C0Register
 import org.usvm.machine.state.C1Register
 import org.usvm.machine.state.C2Register
@@ -388,6 +389,9 @@ class TvmInterpreter(
 ) : UInterpreter<TvmState>() {
     companion object {
         private val logger = object : KLogging() {}.logger
+
+        // a separate logger, so that the outcome of postprocessing can be logged without the rest of the debug log
+        private val postprocessLogger = KLogging().logger("org.usvm.machine.interpreter.PostprocessStats")
     }
 
     private val exceptionsInterpreter = TvmExceptionsInterpreter(ctx)
@@ -722,7 +726,18 @@ class TvmInterpreter(
 
         val postProcessedStates =
             states.mapNotNull { state ->
-                postProcessor.postProcessState(state)
+                val start = System.nanoTime()
+                postProcessor.postProcessState(state).also {
+                    postprocessLogger.debug {
+                        val outcome = if (it == null) "dead" else "terminated"
+                        val readings =
+                            it?.let { result ->
+                                countCollectionReadings(ctx, result.pathConstraints.tvmConstraintsSequence())
+                            }
+                        "Postprocess of state ${state.id}: $outcome in ${(System.nanoTime() - start) / 1_000_000} ms" +
+                            (readings?.let { count -> ", collection readings: $count" } ?: "")
+                    }
+                }
             }
 
         return postProcessedStates.flatMap { state ->

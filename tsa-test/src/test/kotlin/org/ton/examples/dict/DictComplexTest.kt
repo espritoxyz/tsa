@@ -144,4 +144,34 @@ class DictComplexTest {
         // we check that we do not throw a runtime exception when we try to fixate the values of ite dict refs
         funcCompileAndAnalyzeAllMethods(path)
     }
+
+    // the generated tests are executed: the values fixed in postprocessing must agree with the hashes
+    private fun checkHashFixationOfDict(
+        resource: String,
+        exitCodes: List<Int>,
+    ) {
+        val path = extractResource(resource)
+        val options = TvmOptions(performAdditionalChecksWhileResolving = true)
+        val results = funcCompileAndAnalyzeAllMethods(path, tvmOptions = options)
+        propertiesFound(
+            results.single(),
+            exitCodes.map { code -> { test -> (test.result as? TvmTestFailure)?.exitCode == code } },
+        )
+        TvmTestExecutor.executeGeneratedTests(results, path, TsRenderer.ContractType.Func)
+    }
+
+    @Test
+    fun `hash of modified input dictionary`() {
+        checkHashFixationOfDict("/dict/postprocess/input-dict-modified-hash.fc", listOf(400, 403, 404, 405))
+    }
+
+    @Test
+    fun `hash of allocated dictionary with input keys`() {
+        checkHashFixationOfDict("/dict/postprocess/allocated-dict-input-keys-hash.fc", listOf(501, 502, 503, 504))
+    }
+
+    @Test
+    fun `hash of nested input dictionaries`() {
+        checkHashFixationOfDict("/dict/postprocess/nested-dict-hash.fc", listOf(600, 601, 602, 603, 604))
+    }
 }
